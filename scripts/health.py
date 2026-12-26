@@ -443,8 +443,17 @@ def timeline(S, starts, tol, L, n=10, keep=True):
     return out[::-1]
 
 
+def clock_since():
+    """when this project got its clock: a job due before that was not missed (the readers moved to their own project on Dec 25 2026)"""
+    try:
+        return P(gh("/actions/workflows/scheduler.yml")["created_at"]) + timedelta(minutes=10)
+    except Exception:
+        return NOW - timedelta(days=3650)
+
+
 def panel_sched(A):
     t0, t1 = NOW - timedelta(hours=24), NOW - timedelta(minutes=3)
+    born = clock_since()
     jobs, tot = [], {"expected": 0, "ran": 0, "ok": 0, "failed": 0, "missed": 0, "late": 0, "dup": 0}
     for wf, label, cad, tol in JOBS:
         try:
@@ -453,7 +462,7 @@ def panel_sched(A):
             jobs.append({"wf": wf, "label": label, "cadence": cad, "error": "run list unavailable (" + type(e).__name__ + ")"})
             continue
         R = sorted(R, key=lambda r: r["created_at"])
-        S = _slots(wf, t0, t1)
+        S = [s for s in _slots(wf, t0, t1) if s >= born]
         starts = [(P(r["created_at"]), r) for r in R]
         used, missed, late, dup = set(), [], 0, 0
         for s in S:
