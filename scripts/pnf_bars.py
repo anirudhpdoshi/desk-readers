@@ -10,7 +10,8 @@ Futures: the contract the desk prices, for as long as it has traded; before that
 change of contract never looks like a move. Times are minutes since 1970 (UTC). The page draws boxes from these closes; nothing here is estimated.
 Grain options come from Interactive Brokers through Claude's tasks (opt_bars.py), because no free feed carries them.
 
-  python scripts/pnf_bars.py [--full] [--dry-run] [--only corn,spx]      --full also reads the daily and one-hour closes (once a day, after the close)"""
+  python scripts/pnf_bars.py [--full] [--dry-run] [--only corn,spx | --only in]      `in` = the Indian indexes, read on NSE's own days (without --only they are left out);
+  --full also reads the daily and one-hour closes (once a day, after the close)"""
 import os
 import sys
 from datetime import date, datetime, timedelta, timezone
@@ -23,6 +24,7 @@ import ud_common as UDC   # noqa: E402
 YEARS = 10
 # id: (Yahoo symbol, name, decimals, group, unit)
 M = {"spx": ("^GSPC", "S&P 500", 2, "ix", ""), "ndx": ("^NDX", "Nasdaq 100", 2, "ix", ""), "dji": ("^DJI", "Dow Jones", 2, "ix", ""), "rut": ("^RUT", "Russell 2000", 2, "ix", ""),
+     "nifty": ("^NSEI", "Nifty 50", 2, "in", ""), "banknifty": ("^NSEBANK", "Bank Nifty", 2, "in", ""),
      "corn": ("ZC=F", "Corn", 4, "cm", "$/bu"), "soybeans": ("ZS=F", "Soybeans", 4, "cm", "$/bu"), "wheat": ("ZW=F", "Wheat", 4, "cm", "$/bu"),
      "soymeal": ("ZM=F", "Soybean meal", 1, "cm", "$/t"), "soyoil": ("ZL=F", "Soybean oil", 2, "cm", "¢/lb"), "wti": ("CL=F", "WTI crude", 2, "cm", "$/bbl"),
      "brent": ("BZ=F", "Brent crude", 2, "cm", "$/bbl"), "natgas": ("NG=F", "Natural gas", 3, "cm", "$/MMBtu"), "gold": ("GC=F", "Gold", 1, "cm", "$/oz"),
@@ -182,7 +184,7 @@ def options(k, full, prev, today):
 
 
 def main():
-    a = sys.argv[1:]; full, dry = "--full" in a, "--dry-run" in a; only = a[a.index("--only") + 1].split(",") if "--only" in a else list(M)
+    a = sys.argv[1:]; full, dry = "--full" in a, "--dry-run" in a; only = a[a.index("--only") + 1].split(",") if "--only" in a else [k for k in M if M[k][3] != "in"]; only = [k for k in M if M[k][3] == "in"] if only == ["in"] else only
     now = datetime.now(timezone.utc); stamp = now.isoformat(timespec="seconds"); out, err = {}, {}
     for k in only:
         try:

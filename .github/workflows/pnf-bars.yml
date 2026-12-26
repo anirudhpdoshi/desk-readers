@@ -1,10 +1,11 @@
 name: Point and figure prices
 # Yahoo closes for the point and figure charts of US Markets -> pf_<market>.json and pfo_<index>.json on the `pnf` branch (scripts/pnf_bars.py).
-# Every half hour through the US session (5-minute closes), and once after the close with the daily and one-hour closes (full). Started by scripts/clock.py.
+# Every half hour through the US session (5-minute closes), and once after the close with the daily and one-hour closes (full); the Indian indexes in NSE's session. Started by scripts/clock.py.
 on:
   workflow_dispatch:
     inputs:
       full: { description: "also the daily and one-hour closes", type: boolean, default: false }
+      only: { description: "in = Nifty and Bank Nifty; empty = the US and commodity markets", type: string, default: "" }
 permissions:
   contents: read
   id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
@@ -27,4 +28,6 @@ jobs:
       - name: The desk's files, from the private store
         run: python scripts/desk_files.py --pull data.json
       - name: Read the closes and save them
-        run: python scripts/pnf_bars.py ${{ inputs.full && '--full' || '' }}
+        env:
+          ONLY: ${{ inputs.only }}
+        run: python scripts/pnf_bars.py ${{ inputs.full && '--full' || '' }} ${ONLY:+--only "$ONLY"}

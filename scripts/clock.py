@@ -89,6 +89,8 @@ def due(t, wasde=False):
     add("pnf-bars.yml", us and hm == "17:43", full="true")                                      # and once a day the daily and one-hour closes
     # India, by its own exchange's days
     add("india.yml", nse_day(t.date()) and ((3 <= h <= 9 and m % 15 == 4) or (h in (10, 11) and m == 12)))
+    add("pnf-bars.yml", nse_day(t.date()) and m % 30 == 13 and "04:13" <= t.strftime("%H:%M") <= "09:43", only="in")      # point and figure of Nifty and Bank Nifty
+    add("pnf-bars.yml", nse_day(t.date()) and (h, m) == (10, 43), only="in", full="true")
     add("india-eod.yml", (nse_day(t.date()) and (h, m) in ((14, 20), (16, 35))) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
     add("india-flows.yml", dow <= 6 and m == 50 and h in (2, 5, 9) and (nse_day(t.date()) or nse_day(t.date() - timedelta(days=1))))
     # companies and filings
