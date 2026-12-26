@@ -218,6 +218,7 @@ def feeds(A):
         ("breakouts", "Breakouts scanner", "Yahoo Finance / desk quotes", "Delayed", lambda t: CK.us_day(t.astimezone(TOR).date()) and 8.4 <= t.astimezone(TOR).hour + t.astimezone(TOR).minute / 60 < 18, 25, (A.get("breakouts") or {}).get("updated_at")),
         ("aidebt", "AI debt filings", "SEC EDGAR", "Official filings", lambda t: MH.federal(t.astimezone(TOR).date()) and 6.7 <= t.astimezone(TOR).hour + t.astimezone(TOR).minute / 60 < 22, 45, (A.get("aidebt") or {}).get("updated_at")),
         ("usx", "US Markets (indices, sectors)", "Yahoo Finance", "Delayed", lambda t: us_session(t, (A.get("usx") or {}).get("session") or {}), 25, (A.get("usx") or {}).get("updated_at")),
+        ("pnf", "Point and figure prices", "Yahoo Finance", "Delayed", lambda t: us_session(t - timedelta(minutes=45), (A.get("usx") or {}).get("session") or {}), 75, (A.get("pnf") or {}).get("updated_at")),
         ("gex", "Dealer gamma (index options)", "Yahoo Finance option chains", "Delayed", lambda t: us_session(t - timedelta(minutes=15), (A.get("usx") or {}).get("session") or {}), 50, (A.get("gex") or {}).get("updated_at")),
         ("india", "India Markets", "NSE / Yahoo Finance", "Delayed", india_open, 45, (A.get("india") or {}).get("updated_at")),
         ("ranges_closes", "Range engine — last closes per market", "Yahoo + India feed", "End of day", lambda t: True, "content", ranges_content(A)),
@@ -606,7 +607,7 @@ def main():
     A = {"data": artifact("main", "data.json"), "live": artifact("live", "live.json"), "world": artifact("world", "world.json"),
          "briefing": artifact("briefing", "briefing.json"), "policy": artifact("policyintel", "policy.json"),
          "intel": artifact("intel", "intel.json"), "gov": artifact("gov", "gov.json"), "earnings": artifact("earnings", "earnings.json"), "breakouts": artifact("breakouts", "breakouts.json"), "aidebt": artifact("aidebt", "aidebt_live.json"),
-         "ranges": artifact("main", "ranges.json"), "india": artifact("india", "india.json"), "usx": artifact("usx", "usx.json"), "gex": artifact("gex", "gex.json"), "india_eod": artifact("indiaeod", "india_eod.json")}
+         "ranges": artifact("main", "ranges.json"), "india": artifact("india", "india.json"), "usx": artifact("usx", "usx.json"), "gex": artifact("gex", "gex.json"), "pnf": artifact("pnf", "pf_spx.json"), "india_eod": artifact("indiaeod", "india_eod.json")}
     prev = artifact("health", "health.json") or {}
     api = panel_api(A, prev)
     try:

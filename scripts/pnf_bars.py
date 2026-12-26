@@ -28,7 +28,8 @@ M = {"spx": ("^GSPC", "S&P 500", 2, "ix", ""), "ndx": ("^NDX", "Nasdaq 100", 2, 
      "brent": ("BZ=F", "Brent crude", 2, "cm", "$/bbl"), "natgas": ("NG=F", "Natural gas", 3, "cm", "$/MMBtu"), "gold": ("GC=F", "Gold", 1, "cm", "$/oz"),
      "silver": ("SI=F", "Silver", 3, "cm", "$/oz"), "copper": ("HG=F", "Copper", 4, "cm", "$/lb"), "platinum": ("PL=F", "Platinum", 1, "cm", "$/oz"), "palladium": ("PA=F", "Palladium", 1, "cm", "$/oz")}
 OPT = {"spx": ("SPY", 5), "ndx": ("QQQ", 5), "dji": ("DIA", 5)}      # the ETF, the strike step in which most of its trading sits
-KEEP = 3                                                                              # strikes kept: the one at the money now and the two before it
+NEAR, OLD, SOON = 3, 2, 21      # strikes read: the three nearest to the price, and two that were; the next expiry is collected from 21 days before the current one ends
+ROWS = (("m", "60d", "5m", 35), ("h", "730d", "1h", 760), ("d", "2y", "1d", 760))      # what is read of an option, and how many days of it stay
 SPAN = {"m": ("60d", "5m"), "h": ("730d", "1h")}
 
 
@@ -133,27 +134,51 @@ def monthly(days, today):
     return None
 
 
-def options(k, full, prev, today):
-    etf, step = OPT[k]; T = UDC.yf().Ticker(etf); exp = monthly(T.options, today)
-    if not exp:
-        raise ValueError("no monthly expiry listed")
-    ch = T.option_chain(exp); S = {}
-    for s, df in (("c", ch.calls), ("p", ch.puts)):
-        for r in df.itertuples():
-            oi = getattr(r, "openInterest", 0); S.setdefault(float(r.strike), {})[s] = (r.contractSymbol, int(oi) if oi == oi and oi else 0)
-    good = [x for x, q in S.items() if len(q) == 2 and abs(x / step - round(x / step)) < 1e-9]
+def hourly_of(h, m):
+    """the one-hour line of an option: the closes read as such, and for every hour with 5-minute trades the last of them (Yahoo has no hourly line of most options)"""
+    d = {r[0] // 60: r for r in h or []}; g = {}
+    for t, p, v in m or []:
+        q = g.get(t // 60); g[t // 60] = [q[0] if q else t, p, (q[2] if q else 0) + v]
+    d.update(g); return [d[x] for x in sorted(d)]
+
+
+def strikes(etf, step, exp, px, S, prev, seed, full, today, old=0, read=None):
+    """the strikes nearest to the price (and `old` that were), each with its call and put: 5 minutes, hours, days and open interest"""
+    read = read or bars; good = sorted((x for x, q in S.items() if len(q) == 2 and abs(x / step - round(x / step)) < 1e-9), key=lambda x: abs(x - px))
     if not good:
         raise ValueError("no strike with a call and a put")
-    px = float(T.fast_info["lastPrice"]); atm = min(good, key=lambda x: abs(x - px)); P = [s for s in (prev or {}).get("strikes") or [] if s.get("expires") == exp and s.get("contract") == etf]
-    old, was = [s for s in P if s["k"] != atm][:KEEP - 1], next((s for s in P if s["k"] == atm), {})
-    row = {"k": atm, "expires": exp, "chain": datetime.fromisoformat(exp).strftime("%b-%y"), "contract": etf}
-    for s in ("c", "p"):
-        sym = S[atm][s][0]; w = was.get(s) or {}; row[s] = {}
-        for x, per, iv, keep in (("m", "60d", "5m", 90), ("h", "730d", "1h", 760), ("d", "2y", "1d", 760)):
-            row[s][x] = merge(w.get(x), bars(sym, per if full or not w.get(x) else "5d", iv, traded=True), keep * 1440) if full or not w.get(x) or x == "m" else w[x]
-    # open interest: the exchange's figure for the session before; it changes once a day, before the open
-    q = [r for r in was.get("oi") or [] if r[0] != today.isoformat()]; row["oi"] = (q + [[today.isoformat(), S[atm]["c"][1], S[atm]["p"][1]]])[-60:] if today.weekday() < 5 and S[atm]["c"][1] + S[atm]["p"][1] else q
-    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, " + etf + " options, delayed about 15 minutes", "atm": atm, "px": round(px, 2), "strikes": [row] + old}
+    P = [s for s in prev if s.get("expires") == exp and s.get("contract") == etf]; near = good[:NEAR]; out = []
+    for k in near + [s["k"] for s in P if s["k"] not in near and s["k"] in good][:old]:
+        was = next((s for s in P if s["k"] == k), {}); base = next((s for s in seed if s["k"] == k and s["expires"] == exp and s["contract"] == etf), {})
+        row = {"k": k, "expires": exp, "chain": datetime.fromisoformat(exp).strftime("%b-%y"), "contract": etf}
+        for s in ("c", "p"):
+            w, b = was.get(s) or {}, base.get(s) or {}; row[s] = {}
+            for x, per, iv, keep in ROWS:
+                have = merge(b.get(x), w.get(x) or [], keep * 1440); row[s][x] = merge(have, read(S[k][s][0], per if full or not have else "5d", iv, traded=True), keep * 1440) if full or not w.get(x) or x == "m" else have
+            row[s]["h"] = hourly_of(row[s]["h"], row[s]["m"])
+        # open interest: the exchange's figure for the session before; it changes once a day, before the open
+        q = [r for r in was.get("oi") or [] if r[0] != today.isoformat()]; row["oi"] = (q + [[today.isoformat(), S[k]["c"][1], S[k]["p"][1]]])[-60:] if today.weekday() < 5 and S[k]["c"][1] + S[k]["p"][1] else q
+        out.append(row)
+    return out
+
+
+def options(k, full, prev, today):
+    etf, step = OPT[k]; T = UDC.yf().Ticker(etf); days = list(T.options); exp = monthly(days, today); px = float(T.fast_info["lastPrice"])
+    if not exp:
+        raise ValueError("no monthly expiry listed")
+    def chain(e):
+        ch = T.option_chain(e); S = {}
+        for s, df in (("c", ch.calls), ("p", ch.puts)):
+            for r in df.itertuples():
+                oi = getattr(r, "openInterest", 0); S.setdefault(float(r.strike), {})[s] = (r.contractSymbol, int(oi) if oi == oi and oi else 0)
+        return S
+    P, seed = (prev or {}).get("strikes") or [], (DF.get("main", "opt-seed.json", {}) or {}).get("strikes") or []      # the seed: the past read once from Interactive Brokers (scripts/opt_bars.py seed)
+    out = strikes(etf, step, exp, px, chain(exp), P, seed, full, today, OLD); end = date.fromisoformat(exp)
+    if (end - today).days <= SOON:      # the next monthly expiry starts to collect its own past, so its charts are not empty on the first day
+        nxt = monthly(days, end)
+        if nxt:
+            out += strikes(etf, step, nxt, px, chain(nxt), P, seed, full, today)
+    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, " + etf + " options, delayed about 15 minutes", "atm": out[0]["k"], "px": round(px, 2), "strikes": out}
 
 
 def main():
