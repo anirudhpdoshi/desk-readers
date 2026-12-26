@@ -29,7 +29,7 @@ M = {"spx": ("^GSPC", "S&P 500", 2, "ix", ""), "ndx": ("^NDX", "Nasdaq 100", 2, 
      "silver": ("SI=F", "Silver", 3, "cm", "$/oz"), "copper": ("HG=F", "Copper", 4, "cm", "$/lb"), "platinum": ("PL=F", "Platinum", 1, "cm", "$/oz"), "palladium": ("PA=F", "Palladium", 1, "cm", "$/oz")}
 OPT = {"spx": ("SPY", 5), "ndx": ("QQQ", 5), "dji": ("DIA", 5)}      # the ETF, the strike step in which most of its trading sits
 NEAR, OLD, SOON = 3, 2, 21      # strikes read: the three nearest to the price, and two that were; the next expiry is collected from 21 days before the current one ends
-ROWS = (("m", "60d", "5m", 35), ("h", "730d", "1h", 760), ("d", "2y", "1d", 760))      # what is read of an option, and how many days of it stay
+ROWS = (("m", "1mo", "5m", 35), ("h", "1mo", "1h", 760), ("d", "2y", "1d", 760))      # what is read of an option, and how many days of it stay (Yahoo refuses 60 days and 730 days for contracts listed long ago)
 SPAN = {"m": ("60d", "5m"), "h": ("730d", "1h")}
 
 
