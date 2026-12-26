@@ -178,7 +178,7 @@ def options(k, full, prev, today):
         nxt = monthly(days, end)
         if nxt:
             out += strikes(etf, step, nxt, px, chain(nxt), P, seed, full, today)
-    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, " + etf + " options, delayed about 15 minutes", "atm": out[0]["k"], "px": round(px, 2), "strikes": out}
+    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, " + etf + " options, delayed about 15 minutes" + ("; 5-minute and hourly trades before Dec 24, 2026 from Interactive Brokers" if any(s["contract"] == etf and s["expires"] == exp for s in seed) else ""), "atm": out[0]["k"], "px": round(px, 2), "strikes": out}
 
 
 def main():
