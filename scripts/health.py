@@ -526,10 +526,10 @@ def panel_sched(A):
     special = []
     et = NOW.astimezone(TOR)
     o = P(asof.get("options"))
-    due823 = et.weekday() < 5 and (et.hour, et.minute) >= (8, 45)
-    special.append({"id": "oi823", "label": "Options / OI snapshot (runs 8:23, due 8:45 AM ET)", "at": asof.get("options"),
+    due823 = MH.grain_day(et.date()) and (et.hour, et.minute) >= (8, 45)      # no snapshot on a day without CBOT grains (it was red all Christmas Day)
+    special.append({"id": "oi823", "label": "Options / OI snapshot (runs 7:47, due 8:45 AM ET)", "at": asof.get("options"),
                     "status": "green" if (o and o.astimezone(TOR).date() == et.date()) else ("red" if due823 else "idle"),
-                    "note": "today's snapshot is on the desk" if (o and o.astimezone(TOR).date() == et.date()) else ("not on the desk yet for today" if due823 else "next run 8:23 AM ET on the next weekday")})
+                    "note": "today's snapshot is on the desk" if (o and o.astimezone(TOR).date() == et.date()) else ("not on the desk yet for today" if due823 else "next run 7:47 AM ET on the next trading day")})
     mc = P(meta.get("model_checked"))
     special.append({"id": "model", "label": "Daily model recomputation", "at": meta.get("model_checked"),
                     "status": "green" if mc and NOW - mc < timedelta(hours=26) else "amber", "note": ""})
@@ -630,6 +630,9 @@ def main():
     cur["history"] = (H0 if H0 and P(H0[-1].get("t")) and NOW - P(H0[-1]["t"]) < timedelta(minutes=13) else H0 + [point])[-HIST_N:]
     print(f"health: api {api['status']} ({api['score']['providers_up']}/{api['score']['providers']} up, {api['score']['stale']} stale) · scheduler {sch['status']} "
           f"({tot.get('ok')}/{tot.get('expected')} ok, {tot.get('missed')} missed, {tot.get('failed')} failed)")
+    for x in [("clock", sch.get("clock") or {})] + [(j.get("wf"), j) for j in sch.get("jobs") or []] + [(s["id"], s) for s in sch.get("special") or []]:
+        if x[1].get("status") == "red":
+            print("  red:", x[0], x[1].get("note") or "")
     if dry:
         json.dump(cur, open(os.path.join(ROOT, "health.dry.json"), "w"), indent=1)
         return
