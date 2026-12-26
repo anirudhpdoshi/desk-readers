@@ -3,7 +3,8 @@
 also, like for last 3 years or maybe 10 years") -> one file a market on the `pnf` branch, read only when that chart is opened.
 
   pf_<id>.json    d = daily closes for ten years, h = one-hour closes for up to two years, m = 5-minute closes for up to 60 days (what Yahoo keeps)
-  pfo_<id>.json   the at-the-money call and put of the nearest monthly expiry (S&P 500, Nasdaq 100, Dow through DIA options), last trades only: a bar without a
+  pfo_<id>.json   the at-the-money call and put of the nearest monthly expiry of the index's own ETF (SPY, QQQ, DIA; the monthly SPX and NDX contracts
+                  hardly trade between the big blocks), with each day's open interest. Last trades only: a bar without a
                   trade is left out, because repeating an old price would draw moves that never happened
 Futures: the contract the desk prices, for as long as it has traded; before that the nearest contract with every contract change taken out (history.py), so a
 change of contract never looks like a move. Times are minutes since 1970 (UTC). The page draws boxes from these closes; nothing here is estimated.
@@ -26,7 +27,7 @@ M = {"spx": ("^GSPC", "S&P 500", 2, "ix", ""), "ndx": ("^NDX", "Nasdaq 100", 2, 
      "soymeal": ("ZM=F", "Soybean meal", 1, "cm", "$/t"), "soyoil": ("ZL=F", "Soybean oil", 2, "cm", "¢/lb"), "wti": ("CL=F", "WTI crude", 2, "cm", "$/bbl"),
      "brent": ("BZ=F", "Brent crude", 2, "cm", "$/bbl"), "natgas": ("NG=F", "Natural gas", 3, "cm", "$/MMBtu"), "gold": ("GC=F", "Gold", 1, "cm", "$/oz"),
      "silver": ("SI=F", "Silver", 3, "cm", "$/oz"), "copper": ("HG=F", "Copper", 4, "cm", "$/lb"), "platinum": ("PL=F", "Platinum", 1, "cm", "$/oz"), "palladium": ("PA=F", "Palladium", 1, "cm", "$/oz")}
-OPT = {"spx": ("^SPX", 25, 1), "ndx": ("^NDX", 100, 1), "dji": ("DIA", 5, 100)}      # chain, strike step worth reading, scale to index points
+OPT = {"spx": ("SPY", 5), "ndx": ("QQQ", 5), "dji": ("DIA", 5)}      # the ETF, the strike step in which most of its trading sits
 KEEP = 3                                                                              # strikes kept: the one at the money now and the two before it
 SPAN = {"m": ("60d", "5m"), "h": ("730d", "1h")}
 
@@ -67,28 +68,55 @@ def unpack(p):
     return out
 
 
+def trade_day(minute):
+    """the CBOT session a bar belongs to: the evening session (from 8 PM in New York) is the next day's"""
+    return (datetime.fromtimestamp(minute * 60, timezone.utc).astimezone(H.PC.NY) + timedelta(hours=4)).date().isoformat()
+
+
+def hourly(k, own, sym, div, fac):
+    """one-hour closes as far back as Yahoo gives them: the contract itself, else the nearest contract with its changes taken out like the daily closes"""
+    for per in ("730d", "1y", "6mo") if own != sym else ("730d",):
+        try:
+            r = bars(own, per, "1h", div)
+        except Exception:
+            r = []
+        if len(r) >= 300:
+            return r, own
+    if own == sym:
+        raise ValueError("no one-hour bars")
+    r = bars(sym, "730d", "1h", div); days = sorted(fac); last = days[-1]
+    return [[t, round(c * fac.get(trade_day(t), 1.0 if trade_day(t) >= last else fac[max([d for d in days if d <= trade_day(t)] or [days[0]])]), 6)] for t, c in r], sym
+
+
 def daily(k, sym):
     H.YEARS = YEARS
-    cont, op = H.yahoo(sym, opens=True); cont, n = H.back_adjust(sym, cont, op)
+    raw, op = H.yahoo(sym, opens=True); cont, n = H.back_adjust(sym, raw, op); R = dict(raw); fac = {d: v / R[d] for d, v in cont if R.get(d)}
     if sym.endswith("=F"):
         rows, con, spliced = H.roll_correct(k, sym, cont)
     else:
         rows, con, spliced = cont, None, None
-    return rows, con, spliced, n
+    return rows, con, spliced, n, fac
 
 
 def market(k, full, prev):
     sym, name, dec, grp, unit = M[k]; div = 100.0 if k in H.CENTS else 1.0; out = dict(prev or {})
     out.update(id=k, name=name, dec=dec, grp=grp, unit=unit)
     if full or not out.get("d"):
-        rows, con, spliced, n = daily(k, sym)
+        rows, con, spliced, n, fac = daily(k, sym)
         base = date(1970, 1, 1); rows = [[(date.fromisoformat(d) - base).days, round(v / div, 6)] for d, v in H.no_bad_prints(rows)]
         if len(rows) < 250:
             raise ValueError(f"only {len(rows)} days")
         out.update(d=pack(rows), contract=(con or "").split(".")[0], spliced=spliced, rolls=n)
     own = next((s for s in ([H.front_contract(k, sym)] if sym.endswith("=F") else []) if s), None) or sym
+    same = (prev or {}).get("contract") == out.get("contract")
     for x in ("m", "h") if full or not out.get("h") else ("m",):
-        per, iv = SPAN[x]; new = bars(own, per if full or not out.get(x) else "5d", iv, div); same = (prev or {}).get("contract") == out.get("contract")
+        per, iv = SPAN[x]
+        if x == "h":
+            if not full and out.get("d"):
+                fac = daily(k, sym)[4]
+            new, out["hsrc"] = hourly(k, own, sym, div, fac)
+        else:
+            new = bars(own, per if full or not out.get(x) else "5d", iv, div)
         rows = merge(unpack(out.get(x)) if same else [], new, {"m": 90 * 1440, "h": 760 * 1440}[x])
         if len(rows) < 20:
             raise ValueError(f"only {len(rows)} bars of {iv}")
@@ -105,30 +133,27 @@ def monthly(days, today):
     return None
 
 
-def options(k, spot, full, prev, today):
-    und, step, scale = OPT[k]; T = UDC.yf().Ticker(und); exp = monthly(T.options, today)
+def options(k, full, prev, today):
+    etf, step = OPT[k]; T = UDC.yf().Ticker(etf); exp = monthly(T.options, today)
     if not exp:
         raise ValueError("no monthly expiry listed")
-    ch = T.option_chain(exp); side = {}
+    ch = T.option_chain(exp); S = {}
     for s, df in (("c", ch.calls), ("p", ch.puts)):
         for r in df.itertuples():
-            v = float(getattr(r, "volume", 0) or 0); v = v if v == v else 0
-            side.setdefault(float(r.strike), {}).setdefault(s, []).append((v, r.contractSymbol))
-    good = [x for x, q in side.items() if len(q) == 2 and abs(x / step - round(x / step)) < 1e-9]
+            oi = getattr(r, "openInterest", 0); S.setdefault(float(r.strike), {})[s] = (r.contractSymbol, int(oi) if oi == oi and oi else 0)
+    good = [x for x, q in S.items() if len(q) == 2 and abs(x / step - round(x / step)) < 1e-9]
     if not good:
         raise ValueError("no strike with a call and a put")
-    px = spot if scale == 1 else float(T.fast_info["lastPrice"]); atm = min(good, key=lambda x: abs(x - px))
-    old = [s for s in (prev or {}).get("strikes") or [] if s.get("expires") == exp and s["k"] != atm * scale][:KEEP - 1]
-    was = next((s for s in (prev or {}).get("strikes") or [] if s.get("expires") == exp and s["k"] == atm * scale), {})
-    row = {"k": atm * scale, "expires": exp, "chain": datetime.fromisoformat(exp).strftime("%b-%y"), "contract": und.strip("^")}
+    px = float(T.fast_info["lastPrice"]); atm = min(good, key=lambda x: abs(x - px)); P = [s for s in (prev or {}).get("strikes") or [] if s.get("expires") == exp and s.get("contract") == etf]
+    old, was = [s for s in P if s["k"] != atm][:KEEP - 1], next((s for s in P if s["k"] == atm), {})
+    row = {"k": atm, "expires": exp, "chain": datetime.fromisoformat(exp).strftime("%b-%y"), "contract": etf}
     for s in ("c", "p"):
-        sym = max(side[atm][s])[1]; w = was.get(s) or {}; row[s] = {}
+        sym = S[atm][s][0]; w = was.get(s) or {}; row[s] = {}
         for x, per, iv, keep in (("m", "60d", "5m", 90), ("h", "730d", "1h", 760), ("d", "2y", "1d", 760)):
-            if full or not w.get(x) or x == "m":
-                row[s][x] = merge(w.get(x), bars(sym, per if full or not w.get(x) else "5d", iv, traded=True), keep * 1440)
-            else:
-                row[s][x] = w[x]
-    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, delayed about 15 minutes" + (" (DIA options, strike × 100)" if scale != 1 else ""), "atm": row["k"], "strikes": [row] + old}
+            row[s][x] = merge(w.get(x), bars(sym, per if full or not w.get(x) else "5d", iv, traded=True), keep * 1440) if full or not w.get(x) or x == "m" else w[x]
+    # open interest: the exchange's figure for the session before; it changes once a day, before the open
+    q = [r for r in was.get("oi") or [] if r[0] != today.isoformat()]; row["oi"] = (q + [[today.isoformat(), S[atm]["c"][1], S[atm]["p"][1]]])[-60:] if today.weekday() < 5 and S[atm]["c"][1] + S[atm]["p"][1] else q
+    return {"id": k, "unit": "$", "dec": 2, "src": "Yahoo Finance, " + etf + " options, delayed about 15 minutes", "atm": atm, "px": round(px, 2), "strikes": [row] + old}
 
 
 def main():
@@ -142,7 +167,7 @@ def main():
             err[k] = f"{type(e).__name__}: {e}"[:160]; print("!", k, err[k]); continue
         if k in OPT:
             try:
-                o = options(k, r["m"]["c"][-1], full, DF.get("pnf", f"pfo_{k}.json", {}) or {}, now.date()); o["updated_at"] = stamp; out[f"pfo_{k}.json"] = o; s = o["strikes"][0]
+                o = options(k, full, DF.get("pnf", f"pfo_{k}.json", {}) or {}, now.date()); o["updated_at"] = stamp; out[f"pfo_{k}.json"] = o; s = o["strikes"][0]
                 print(f"  options  {s['chain']} {s['k']:g}  " + "  ".join(f"{x} {'call' if x == 'c' else 'put'}: {len(s[x]['m'])}/{len(s[x]['h'])}/{len(s[x]['d'])} traded bars" for x in "cp"))
             except Exception as e:
                 err[k + " options"] = f"{type(e).__name__}: {e}"[:160]; print("!", k, "options", err[k + " options"])
