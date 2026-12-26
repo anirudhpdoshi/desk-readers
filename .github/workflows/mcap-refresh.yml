@@ -1,0 +1,37 @@
+name: Refresh US market cap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+
+concurrency:
+  group: mcap-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # newest commit, not the one this run was queued on
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install
+        run: pip install -r scripts/requirements.txt
+
+      - name: The desk's files, from the private store
+        run: python scripts/desk_files.py --pull mcap.json scripts/data/mcap_universe.json
+      - name: Recompute mcap.json
+        run: python scripts/mcap.py
+
+      - name: Save what changed
+        run: python scripts/desk_files.py --save mcap.json scripts/data/mcap_universe.json

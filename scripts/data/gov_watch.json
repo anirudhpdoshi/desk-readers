@@ -1,0 +1,31 @@
+{
+ "note": "Dated government decisions that no official list carries yet, each with its source. scripts/gov.py keeps them current: it looks for the signed order in the White House and Federal Register lists and attaches the newest headline. 'names' gives a bill a plain title.",
+ "checked": "2026-12-25",
+ "first": {"ca-fm": {"month": "2026-10", "at": "2026-12-24T11:00:00-05:00", "seen": "2026-12-24T14:01:00-05:00", "px": [1.4340, 1.4340]}},
+ "items": [
+  {"id": "us-ca-auto-2027", "cc": "us", "tp": "catrade", "t": "50% tariff on Canadian cars, trucks, parts and steel", "s": "The US ambassador says a deal, or enough progress, could move the date.",
+   "st": 0, "ann": "2026-08-24", "d": "2027-01-01", "touch": ["usdcad"], "why": "Vehicles are among Canada's biggest exports. Fewer sales would weaken the loonie, and that lifts your C$ grain price.",
+   "order": "(?=.*canad)(?=.*(motor vehicle|automobile|\\bcars?\\b|truck|auto parts|steel))", "since": "2026-12-20",
+   "news": "Canada tariff January 1 auto steel Trump", "news_rx": "(?=.*(tariff|dut(y|ies)))(?=.*(canad|carney|cusma|jan))",
+   "src": [["CBC", "https://www.cbc.ca/news/politics/hoekstra-carney-trump-tariffs-january-threat-9.7465697"], ["CBS News", "https://www.cbsnews.com/news/trump-canadian-automotive-steel-tariffs/"]]},
+  {"id": "cusma-2027", "cc": "us", "tp": "cusma", "t": "CUSMA review: written comments close", "s": "US hearings follow on January 25.",
+   "st": 0, "sx": "Open for comment", "d": "2027-01-12", "touch": ["usdcad", "corn", "soybeans", "wheat"],
+   "news": "CUSMA review USTR January 2027", "news_rx": "cusma|usmca",
+   "src": [["Federal Register", "https://www.federalregister.gov/documents/2026/10/05/2026-20341/request-for-public-comments-and-notice-of-public-hearing-relating-to-the-operation-of-the-agreement"]]},
+  {"id": "us-cn-truce", "cc": "us", "tp": "china", "t": "US and China trade truce", "s": "Extended by six months on December 23. China keeps its pledge to buy US farm goods.",
+   "st": 3, "ann": "2026-12-23", "d": "2027-07-10", "ends": true, "touch": ["soybeans"],
+   "news": "US China trade truce soybeans", "news_rx": "(?=.*chin)(?=.*(truce|trade|soy|tariff))",
+   "src": [["Farm Progress", "https://www.farmprogress.com/farm-policy/u-s-china-to-extend-trade-truce-by-six-months-bessent-says"], ["Washington Post", "https://www.washingtonpost.com/politics/2026/12/23/trump-administration-extends-china-trade-truce/"]]},
+  {"id": "us-fund-2027", "cc": "us", "tp": "fund", "t": "US government funding runs out", "s": "USDA and most other agencies are paid only until then. The stopgap was signed on December 12.",
+   "st": 3, "ann": "2026-12-12", "d": "2027-03-19", "ends": true, "same": ["HR1520"], "touch": ["corn", "soybeans", "wheat"],
+   "news": "government funding March 19 shutdown Congress", "news_rx": "shutdown|government funding|continuing resolution|appropriation",
+   "src": [["CRFB", "https://www.crfb.org/blogs/appropriations-watch-fy-2027"]]}
+ ],
+ "names": {
+  "HR11270": {"t": "Farm Bill", "signed": "2026-12-23", "signed_src": "https://www.whitehouse.gov/briefings-statements/2026/12/congressional-bill-h-r-11270-signed-into-law/", "s": "Year-round E15 gasoline, crop insurance and farm loans for five years.", "touch": ["corn", "soybeans", "wheat"], "mk": "corn",
+   "why": "E15 has 15% ethanol. Normal gasoline has 10%. US ethanol is made from corn.", "book": "More corn demand over the coming years. How much is not known yet: small refineries keep their exemptions."},
+  "HR11424": {"t": "Water Resources Act", "s": "River locks, dams and ports, the route of US grain barges."},
+  "C31": {"t": "Budget 2025 Act (C-31)", "s": "Manufacturers can write off new buildings in the first year."},
+  "C44": {"t": "Appropriation Act No. 4 (C-44)", "s": "Pays for programs that were already announced."}
+ }
+}

@@ -1,0 +1,25 @@
+name: AI debt watcher
+# New borrowing by the AI builders, read from SEC filings a few minutes after they are filed -> aidebt_live.json on the `aidebt`
+# branch. The scheduler starts it every 5 min while EDGAR takes filings (6 AM-10 PM ET, weekdays). No key: SEC asks only for a contact.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+concurrency:
+  group: aidebt-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install requests
+      - name: Read new filings
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+        run: python scripts/aidebt_watch.py

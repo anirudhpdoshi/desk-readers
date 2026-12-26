@@ -1,0 +1,33 @@
+name: Grain settlements (Massive, after the CBOT close)
+# Owner, Dec 21 2026: settlements come 15-20 min after the 2:20 pm ET close — show them then, not the next morning.
+# Dispatched by the scheduler at 2:32, 2:47, 3:05 and 3:35 pm ET on weekdays; each run fills only what is still missing.
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+  actions: write
+concurrency:
+  group: refresh-data          # shares data.json with the refresh job: never two writers at once
+  cancel-in-progress: false
+jobs:
+  settle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+      - run: pip install -r scripts/requirements.txt
+      - name: The desk's files, from the private store
+        run: python scripts/desk_files.py --pull data.json
+      - name: Read settlements
+        run: python -u scripts/massive_settle.py
+        env:
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+      - name: Save what changed
+        run: python scripts/desk_files.py --save data.json

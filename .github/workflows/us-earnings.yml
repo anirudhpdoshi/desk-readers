@@ -1,0 +1,60 @@
+name: US earnings
+# FMP quote / profile / search-name -> earnings.json on the `earnings` branch (read by earnings-ui.js).
+# MANUAL ONLY while the section is a prototype: no schedule, and it is not on the scheduler clock, so the metered FMP key
+# is used only when someone presses Run. Each run calls only what can have changed (see scripts/us_earnings.py) and stops
+# at the daily budget. The key is the repository secret `FMP`.
+on:
+  workflow_dispatch:
+    inputs:
+      add:
+        description: "Company names to look up (comma-separated, uses search-name once each)"
+        type: string
+        default: ""
+      check_plan:
+        description: "Check which FMP endpoints my plan allows (about 4 extra calls)"
+        type: boolean
+        default: false
+      force:
+        description: "Re-quote every symbol even if nothing can have changed"
+        type: boolean
+        default: false
+      calendar_only:
+        description: "Release watch: only the earnings-calendar call, and only when due"
+        type: boolean
+        default: false
+      force_profile:
+        description: "Refresh profiles even if under 7 days old"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+concurrency:
+  group: us-earnings
+  cancel-in-progress: false
+jobs:
+  earnings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests yfinance
+      - name: Unit tests (call planning, budget, seasonality math)
+        run: python tests/test_us_earnings.py && python tests/test_earn_ahead.py && python tests/test_us_market.py
+      - name: Market seasonality (Yahoo, no FMP calls)
+        run: python scripts/us_market.py
+        continue-on-error: true
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+      - name: Fetch what is due, publish earnings.json
+        run: python scripts/us_earnings.py ${{ inputs.force && '--force' || '' }} ${{ inputs.force_profile && '--force-profile' || '' }} ${{ inputs.check_plan && '--check-plan' || '' }} ${{ inputs.calendar_only && '--calendar-only' || '' }} --add "$ADD"
+        env:
+          FMP: ${{ secrets.FMP }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}   # the free earnings calendar (sent in a header)
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}   # end-of-day prices (2-5 calls a run, only when a new session closed)
+          FMP_DAILY_BUDGET: "110"   # the fast-lane release watch has its own 120; together under the free tier's 250
+          ADD: ${{ inputs.add }}

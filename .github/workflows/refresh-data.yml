@@ -1,0 +1,56 @@
+name: Refresh desk data
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "re-read these blocks now, ignoring the throttle (comma-separated, e.g. macro)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+  actions: write   # to start the site deploy after a data commit (below)
+
+concurrency:
+  group: refresh-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # newest commit, not the one this run was queued on
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+
+      - name: Install
+        run: pip install -r scripts/requirements.txt
+
+      - name: The desk's files, from the private store
+        run: python scripts/desk_files.py --pull data.json us-debt-dashboard.json
+      - name: Update data.json
+        run: python -u scripts/update_data.py ${FORCE:+--only "$FORCE" --force}
+        env:
+          FAS_API_KEY: ${{ secrets.FAS_API_KEY }}
+          BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+          FORCE: ${{ github.event.inputs.force }}
+          ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY || secrets.ALPHA_VANTAGE }}
+
+      # CME final open interest (Daily Bulletin) is OFF: since Nov 13 CME blocks automated downloads of the bulletin
+      # ("IP address is blocked due to suspected web scraping"), and its terms forbid scripts. Final OI comes from the
+      # IBKR scheduled runs instead. scripts/cme_final.py still parses a bulletin saved by hand:
+      #   python scripts/cme_final.py --file56 Section56.pdf --file57 Section57.pdf
+
+      - name: CFTC COT release schedule (holiday-delayed dates)
+        run: python scripts/cot_schedule.py || echo "COT schedule skipped this run"
+
+      - name: Save what changed
+        run: python scripts/desk_files.py --save data.json us-debt-dashboard.json

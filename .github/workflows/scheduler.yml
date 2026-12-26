@@ -1,0 +1,144 @@
+name: Scheduler (keepalive)
+# GitHub's own `schedule:` triggers fire unreliably on this repo (refresh-data had 7 scheduled runs in 4 days
+# against ~45/day expected). This workflow is the clock instead: one job loops for ~5h40m, dispatching the
+# data workflows on their intended cadence, then dispatches a fresh copy of itself (workflow_dispatch from
+# GITHUB_TOKEN is allowed to start workflows). The cron below is only a backstop that restarts the chain if it
+# ever breaks; a newer run cancels the older loop, so there is never more than one clock.
+#
+# What runs when is in scripts/clock.py, one list with the holidays (python scripts/clock.py --day 2026-12-25 counts a day). The other workflows have
+# no timer of their own since Dec 25 2026: GitHub's ran beside this clock, late and also on holidays.
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch: {}
+  # a changed clock takes over at once. On Dec 24 2026 the running one kept its old list for hours and never started the AI debt watcher
+  push:
+    branches: [main]
+    paths: [".github/workflows/scheduler.yml", "scripts/clock.py", "scripts/mkt_hours.py", "market-hours.js"]
+
+permissions:
+  actions: write
+  contents: read
+  id-token: write        # asks the desk on Cloudflare for its bells as this job; no key
+
+# The hourly cron is only a backstop: it must never replace a clock that is running. It used to share the clock's
+# concurrency group, so every time GitHub fired it the running clock was cancelled mid-loop (Dec 11-12 2026: clocks cut at
+# 21:22, 03:03, 08:44, 11:28 UTC). Now a cron run is its own small job: it starts a clock only when none is running.
+concurrency:
+  group: ${{ github.event_name == 'schedule' && 'scheduler-backstop' || 'scheduler' }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+jobs:
+  backstop:
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start a clock only if none is running
+        run: |
+          live=$(gh api "repos/$GH_REPO/actions/workflows/scheduler.yml/runs?per_page=30" --jq '[.workflow_runs[] | select(.event!="schedule") | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending")] | length' || echo "?")
+          echo "clock runs active: $live"
+          if [ "$live" = "0" ]; then gh workflow run scheduler.yml --ref main && echo "clock was down: started a new one"; fi
+
+  clock:
+    if: ${{ github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dispatch loop
+        shell: bash
+        run: |
+          set -u
+          end=$(( $(date -u +%s) + 340*60 ))
+          fire() {   # fire <workflow file>; never fail the loop on one bad dispatch
+            if gh workflow run "$1" --ref main; then echo "$(date -u +%FT%TZ) dispatched $1"
+            else echo "::warning::dispatch of $1 failed at $(date -u +%FT%TZ)"; fi
+          }
+          # the doorbell: the every-minute checks on Cloudflare (worker/watch.js) note which government page has something new; asked every
+          # 20 s, and that source is read in full at once. Nobody rings in from outside: this clock asks, with GitHub's signed identity
+          DESK=https://agritrade-desk.anirudh-p-doshi.workers.dev; tok=""; tok_at=0
+          sign() {   # GitHub's signed statement of which job this is, good for a few minutes
+            local n; n=$(date -u +%s); [ $(( n - tok_at )) -gt 240 ] || return 0
+            tok_at=$n; tok=$(curl -fsS -m 8 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=agritrade-desk" | jq -r '.value // empty') || tok=""
+            if [ -n "$tok" ]; then echo "::add-mask::$tok"; fi
+          }
+          bells() {
+            local b; sign; [ -n "$tok" ] || return 0
+            b=$(curl -fsS -m 8 -X PUT -H "Authorization: Bearer $tok" "$DESK/in/bells" | jq -r '(.bells // []) | map(select(test("^[a-z]{2,12}$"))) | join(",")') || return 0
+            if [ -n "$b" ]; then gh workflow run gov.yml --ref main -f now="$b" && echo "$(date -u +%FT%TZ) dispatched gov.yml (new: $b)"; fi
+          }
+          last=""
+          while [ "$(date -u +%s)" -lt "$end" ]; do
+            m=$(date -u +%M); m=$((10#$m)); h=$(date -u +%H); h=$((10#$h)); dow=$(date -u +%u)  # 1=Mon..7=Sun
+            slot="$(date -u +%F)-$h-$m"
+            if [ "$slot" != "$last" ]; then
+              # everything with a rhythm of its own: scripts/clock.py, which knows the holidays and early closes of every market (owner, Dec 25 2026:
+              # "correctly synced to only request when there is an update"). A WASDE day has two more looks at noon
+              # release watch (owner, Dec 10 2026: CPI reached the desk 45 min after 8:30; WASDE missed at noon): from the desk's own release calendar
+              # (data.json release_cal, re-read hourly), re-read the macro block 2, 6 and 12 min after every US/Canada release today
+              if [ "$m" -eq 1 ] || [ ! -s /tmp/relw.txt ]; then
+                sign; curl -fsS -m 30 --compressed -H "Authorization: Bearer $tok" "$DESK/in/get/main/data.json" 2>/dev/null | python3 -c '
+          import json, sys, datetime as dt
+          from zoneinfo import ZoneInfo
+          T, U = ZoneInfo("America/Toronto"), dt.timezone.utc
+          try:
+              D = json.load(sys.stdin).get("DATA") or {}
+          except Exception:
+              D = {}
+          cal = D.get("release_cal") or {}
+          WASDE = (D.get("grain_long") or {}).get("wasde") or []
+          today, out = dt.datetime.now(U).astimezone(T).date(), {}
+          def add(x, blocks):
+              for k in (2, 6, 12):
+                  hm = (x + dt.timedelta(minutes=k)).astimezone(U).strftime("%H:%M")
+                  out[hm] = ",".join(sorted(set(out.get(hm, "").split(",") + blocks) - {""}))
+          for v in cal.values():
+              for t in (v or {}).get("dates") or []:
+                  x = dt.datetime.fromisoformat(t).replace(tzinfo=T)
+                  if x.date() == today:
+                      add(x, ["macro", "cpi_detail"])
+          # grain releases (owner, Dec 10 2026: WASDE missed at noon): WASDE 12:00 ET on its dates; USDA export sales Thu 8:30 ET
+          for w in WASDE:
+              if w == today.isoformat():
+                  add(dt.datetime.fromisoformat(w + "T12:00").replace(tzinfo=T), ["wasde"])
+          X = {x.get("d") for x in (D.get("evcal") or {}).get("exports") or []}   # the day USDA really publishes; a Wednesday before a holiday is watched too (Dec 23 2026)
+          if (today.isoformat() in X) if X else today.weekday() == 3 or today.weekday() == 2 and (today + dt.timedelta(days=2)).strftime("%m-%d") in ("12-25", "12-24", "01-01", "07-04", "07-03", "06-19", "11-11"):
+              add(dt.datetime.combine(today, dt.time(8, 30)).replace(tzinfo=T), ["exports"])
+          print("\n".join(k + " " + v for k, v in sorted(out.items())) or "none")' > /tmp/relw.txt || echo none > /tmp/relw.txt
+              fi
+              rw=$(grep "^$(date -u +%H:%M) " /tmp/relw.txt 2>/dev/null | cut -d' ' -f2 || true)   # no match must not end the loop (set -e + pipefail): Dec 11 the scheduler died at start
+              if [ -n "$rw" ]; then
+                if gh workflow run refresh-data.yml --ref main -f force="$rw"; then echo "$(date -u +%FT%TZ) dispatched refresh-data ($rw release watch)"; else echo "::warning::release-watch dispatch failed"; fi
+              fi
+              wd=""; if grep -q wasde /tmp/relw.txt 2>/dev/null; then wd="--wasde"; fi
+              while read -r wf inputs; do
+                [ -n "$wf" ] || continue
+                if [ -z "$inputs" ]; then fire "$wf"
+                elif gh workflow run "$wf" --ref main $inputs; then echo "$(date -u +%FT%TZ) dispatched $wf $inputs"; else echo "::warning::dispatch of $wf failed"; fi
+              done < <(python3 scripts/clock.py "$(date -u +%FT%H:%M)" $wd || true)
+              if [ -n "$rw" ] && echo "$rw" | grep -q macro; then
+                if gh workflow run fred-sync.yml --ref main -f releases="10,50,46,53,54,180,192,194,9,13,14,27,97,91,95,25,51,17,101,188,351,483,221,304,363"; then echo "$(date -u +%FT%TZ) dispatched fred-sync (release watch)"; else echo "::warning::fred-sync dispatch failed"; fi
+              fi
+              last="$slot"
+            fi
+            nx=$(( $(date -u +%s) / 60 * 60 + 61 ))   # one second into the next minute
+            while left=$(( nx - $(date -u +%s) )); [ "$left" -gt 0 ]; do
+              sleep $(( left < 20 ? left : 20 ))
+              if [ $(( nx - $(date -u +%s) )) -gt 3 ]; then bells || true; fi   # never in the way of the minute's own work
+            done
+          done
+      - name: Hand over to a fresh clock
+        if: ${{ !cancelled() }}
+        # a clock that failed at start waits 5 min before handing over (Dec 11 2026: an instant-failure loop re-dispatched itself
+        # dozens of times until GitHub answered HTTP 500 and the chain stopped for 5 h); the dispatch is retried, not given up after one 500
+        run: |
+          if [ "${{ job.status }}" != "success" ]; then echo "clock failed — waiting 5 min before the hand-over"; sleep 300; fi
+          for i in 1 2 3 4 5 6; do gh workflow run scheduler.yml --ref main && exit 0; echo "dispatch attempt $i failed"; sleep 45; done
+          exit 1

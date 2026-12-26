@@ -1,0 +1,26 @@
+name: Keys check (by hand)
+# Asks each supplier one small question with this project's keys and says which work. Never prints a key (scripts/keys_check.py).
+on:
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  keys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests
+      - run: python scripts/keys_check.py
+        env:
+          SEC_CONTACT: ${{ secrets.SEC_CONTACT }}
+          FAS_API_KEY: ${{ secrets.FAS_API_KEY }}
+          CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+          FMP: ${{ secrets.FMP }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+          ALPHA_VANTAGE: ${{ secrets.ALPHA_VANTAGE || secrets.ALPHAVANTAGE_API_KEY }}
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}

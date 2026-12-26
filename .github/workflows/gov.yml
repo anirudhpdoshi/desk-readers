@@ -1,0 +1,30 @@
+name: Government desk
+# Budgets, laws, orders and dated decisions of Canada and the US -> gov.json on the `gov` branch (Macro > Government).
+# Started every 5 minutes by scheduler.yml from 6 AM to 11 PM ET, every 30 minutes overnight, and within half a minute of something new on a
+# government page (the every-minute checks on Cloudflare, worker/watch.js); the line below is only the fallback.
+on:
+  workflow_dispatch:
+    inputs:
+      now: { description: "Sources with something new, read at once (from the every-minute checks)", type: string, default: "" }
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+concurrency:
+  group: gov
+  cancel-in-progress: false
+jobs:
+  gov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q requests
+      - name: Read the official sources, publish gov.json
+        run: python -u scripts/gov.py
+        env:
+          CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY }}
+          GOV_NOW: ${{ inputs.now }}

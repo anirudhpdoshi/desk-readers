@@ -1,0 +1,41 @@
+name: FRED sync (API v2)
+# FRED observations for every series the desk reads, through the official FRED API v2 (key in the Authorization header,
+# never in a URL) -> fred.json on the `fred` branch. The graph CSV the scripts used refuses GitHub's runners since
+# Dec 18 2026 (Akamai 403). The scheduler runs a full sync every 2 hours on weekdays (once on weekend days) and a quick
+# one (all releases except the large state, H.15 and H.8 releases) 2, 6 and 12 minutes after each US release.
+# Needs the repository secret FRED_API_KEY; without it the run says so and does nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      releases:
+        description: "only these FRED release ids (comma-separated); empty = all"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths: [scripts/fred_v2.py, .github/workflows/fred-sync.yml]
+
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+
+concurrency:
+  group: fred-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests
+      - name: Sync
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          RELEASES: ${{ github.event.inputs.releases }}
+        run: |
+          if [ -n "$RELEASES" ]; then python -u scripts/fred_v2.py --releases "$RELEASES"; else python -u scripts/fred_v2.py; fi

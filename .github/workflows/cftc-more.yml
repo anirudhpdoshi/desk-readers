@@ -1,0 +1,37 @@
+name: CFTC positioning (metals, WTI, Treasuries)
+# Weekly CFTC Commitments of Traders for gold, silver, platinum, palladium, copper, WTI crude and US Treasury futures
+# -> cftc_more.json. CFTC publishes Fridays 3:30 PM ET; the scheduler dispatches this from 3:31 pm ET on Fridays
+# (holiday-delayed reports). Also runs when the script changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/cftc_more.py, .github/workflows/cftc-more.yml]
+
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+
+concurrency:
+  group: cftc-more
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # newest commit, not the one this run was queued on
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+      - run: pip install -r scripts/requirements.txt
+      - name: The desk's files, from the private store
+        run: python scripts/desk_files.py --pull cftc_more.json
+      - name: Read CFTC
+        run: python scripts/cftc_more.py
+      - name: Save what changed
+        run: python scripts/desk_files.py --save cftc_more.json

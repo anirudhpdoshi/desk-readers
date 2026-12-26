@@ -1,0 +1,38 @@
+name: Ranges & volatility cones
+# Daily range & volatility-cone engine (scripts/ranges.py) -> ranges.json. The scheduler dispatches it at 22:10 UTC on weekdays
+# (after the US close; India and grains have closed earlier) and it runs when the script changes.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/ranges.py, .github/workflows/ranges.yml]
+
+permissions:
+  contents: read
+  id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
+
+concurrency:
+  group: ranges
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }   # newest commit, not the one this run was queued on
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: scripts/requirements.txt
+      - run: pip install -r scripts/requirements.txt
+      - name: The desk's files, from the private store
+        run: python scripts/desk_files.py --pull ranges.json stdcone.json
+      - name: Compute ranges
+        run: python scripts/ranges.py
+      - name: STD cone closes + EMAs
+        run: python scripts/stdcone.py || echo "stdcone skipped"
+      - name: Save what changed
+        run: python scripts/desk_files.py --save ranges.json stdcone.json
