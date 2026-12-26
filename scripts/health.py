@@ -229,13 +229,15 @@ def feeds(A):
 
 def gov_content(A, now=None):
     """Owner, Dec 25 2026: a budget figure came out and nobody was told. Red when a report with a fixed time has not come, or when an
-    official source has not been readable for six hours (a refused request now and then is normal and stays quiet)."""
+    official source has not been readable for six hours (a refused request now and then is normal and stays quiet); at weekends and on holidays, when the reader itself looks
+    only every three hours and offices are closed, a day (Dec 26 2026: Congress.gov was down over Christmas night and the desk called itself broken)."""
     G = A.get("gov") or {}
     if not G.get("src"):
         return (False, None, "gov.json missing")
     now = now or datetime.now(timezone.utc)
+    limit = timedelta(hours=24 if CK.rest(now.astimezone(TOR).date()) else 6)
     late = [c["n"] + " is late" for c in G.get("cover") or [] if c.get("late")]
-    dead = [k + " not readable" for k, s in G["src"].items() if not s.get("ok") and (not s.get("at") or now - P(s["at"]) > timedelta(hours=6))]
+    dead = [k + " not readable" for k, s in G["src"].items() if not s.get("ok") and (not s.get("at") or now - P(s["at"]) > limit)]
     return (not late and not dead, G.get("asof"), "; ".join(late + dead))
 
 
