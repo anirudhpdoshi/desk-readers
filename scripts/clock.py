@@ -85,6 +85,8 @@ def due(t, wasde=False):
     add("ranges.yml", ((h, m) == (22, 10) and not off) or ((h, m) == (11, 30) and nse_day(t.date())))
     add("history.yml", ((h, m) == (22, 20) and not off) or ((h, m) == (13, 20) and not rest(yest)))
     add("cues.yml", (m % 30 == 25 or (m % 15 == 10 and 13 <= h <= 20)) and ((dow <= 5 and 10 <= h <= 23) or (dow == 7 and h >= 22)) and trading(t, 60))
+    add("pnf-bars.yml", us and m % 30 == 13 and "09:43" <= hm <= "16:13")                       # point and figure: 5-minute closes; the page adds the last price itself
+    add("pnf-bars.yml", us and hm == "17:43", full="true")                                      # and once a day the daily and one-hour closes
     # India, by its own exchange's days
     add("india.yml", nse_day(t.date()) and ((3 <= h <= 9 and m % 15 == 4) or (h in (10, 11) and m == 12)))
     add("india-eod.yml", (nse_day(t.date()) and (h, m) in ((14, 20), (16, 35))) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
