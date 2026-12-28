@@ -86,6 +86,84 @@ def real_from(rows, n=60, most=0.1):
     return rows[cut:]
 
 
+def last_trades(k, days):
+    """the last trading days of the monthly energy contracts among `days` (dates, sorted), by the exchange's rules: crude three business days before the 25th, natural gas
+    three business days before the month ends, Brent (last day) the month's last business day. Yahoo's nearest contract changes on the day after"""
+    M = {}
+    for d in days:
+        M.setdefault(d[:7], []).append(d)
+    out = []
+    for m, L in list(M.items())[:-1]:      # a month that is still running is not cut
+        if k == "wti":
+            b = [d for d in L if d[8:] < "25"]; n = 3 if m + "-25" in L else 4; out += b[-n:][:1] if len(b) >= 10 else []
+        elif len(L) >= 15:
+            out += [L[-3]] if k == "natgas" else [L[-1]] if k == "brent" else []
+    return out
+
+
+def energy_adjust(k, rows, day):
+    """the daily candles without the jumps of a change of contract: everything before is scaled by the new contract's open against the old one's close, as for the grains.
+    The overnight move of that one day cannot be told from the change and is left out. -> (rows, number of changes)"""
+    ends = set(last_trades(k, [day(r[0]) for r in rows])); out, f, n = [], 1.0, 0
+    for i in range(len(rows) - 1, -1, -1):
+        r = rows[i]; out.append([r[0]] + [x * f for x in r[1:5]] + r[5:])
+        if i and day(rows[i - 1][0]) in ends:
+            g = r[1] / rows[i - 1][4]
+            if 0.3 < g < 3:
+                f *= g; n += 1
+    return out[::-1], n
+
+
+SETTLE = {"wti": 14.5, "brent": 14.5, "natgas": 14.5, "gold": 13.5, "silver": 13.42, "copper": 13.0, "platinum": 13.08, "palladium": 13.0}      # hours, New York; the grains settle on their last bar
+TOL = {"wti": 1.2, "brent": 1.2, "natgas": 1.5}
+
+
+def hour_factors(k, raw, fac, hours, day):
+    """{date: factor} that brings Yahoo's one-hour prices of the nearest contract to one level. They change contract up to three weeks before the daily prices do; in that time the daily
+    close is the old contract's and the hours are the new one's, so the difference between the two is known. raw = {date: daily close}, fac = {date: factor of the daily candles}"""
+    S, R = {}, {}
+    for r in hours:
+        e = datetime.fromtimestamp(r[0] * 60, UTC).astimezone(NY); d = day(r[0]); q = R.setdefault(d, [r[2], r[3]]); q[0], q[1] = max(q[0], r[2]), min(q[1], r[3])
+        if k in SETTLE:
+            h = e.hour + e.minute / 60; w = SETTLE[k]
+            if h <= w < h + 1:
+                S[d] = r[1] + (r[4] - r[1]) * (w - h)
+        elif 9 <= e.hour < 15:
+            S[d] = r[4]
+    D = [d for d in sorted(raw) if d in S]; tol = TOL.get(k, 0.8) / 100; other, inside, calm = {}, False, 0
+    for i, d in enumerate(D):
+        x = raw[d] / S[d]; out = max(raw[d] / R[d][0] - 1, 1 - raw[d] / R[d][1])
+        rolled = i and abs(fac.get(D[i - 1], 1) / fac.get(d, 1) - 1) > 1e-6
+        if inside and rolled:
+            inside = False
+        if not inside and not rolled and abs(x - 1) > tol and out > 0.002:
+            inside, calm = True, 0
+        elif inside:
+            calm = calm + 1 if abs(x - 1) < tol / 2 else 0
+            if calm >= 2:
+                inside = False; other[D[i - 1]] = None
+        other[d] = x if inside else None
+    F, f = {}, 1.0
+    for i in range(len(D) - 1, -1, -1):
+        F[D[i]] = f
+        if not i:
+            break
+        a, b = other[D[i - 1]], other[D[i]]; step = fac.get(D[i - 1], 1) / fac.get(D[i], 1)
+        if a is None and b is not None:
+            f /= b                                 # the hours changed contract on this day
+        elif a is None and abs(step - 1) > 1e-6:
+            f *= step                              # days and hours changed on the same day
+    return F, sum(1 for i in range(1, len(D)) if other[D[i]] is not None and other[D[i - 1]] is None)
+
+
+def apart(days, hours, on, day, by=0.01):
+    """the days whose close lies more than a hundredth outside what the hours traded: a change of contract that was not taken out would show here"""
+    R = {}
+    for r in hours:
+        q = R.setdefault(day(r[0]), [r[2], r[3]]); q[0], q[1] = max(q[0], r[2]), min(q[1], r[3])
+    return [on(r[0]) for r in days if on(r[0]) in R and max(r[4] / R[on(r[0])][0] - 1, 1 - r[4] / R[on(r[0])][1]) > by]
+
+
 def scale(rows, f):
     return [[r[0]] + [round(x * f, 6) for x in r[1:5]] + list(r[5:]) for r in rows]
 
