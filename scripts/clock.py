@@ -87,9 +87,10 @@ def due(t, wasde=False):
     add("cues.yml", (m % 30 == 25 or (m % 15 == 10 and 13 <= h <= 20)) and ((dow <= 5 and 10 <= h <= 23) or (dow == 7 and h >= 22)) and trading(t, 60))
     add("pnf-bars.yml", us and m % 30 == 13 and "09:43" <= hm <= "16:13")                       # point and figure: 5-minute closes; the page adds the last price itself
     add("pnf-bars.yml", us and hm == "17:43", full="true")                                      # and once a day the daily and one-hour closes
+    add("pnf-bars.yml", th % 2 == 0 and (th >= 20 or th <= 8) and m == 13 and MH.fut(t), only="cm")      # at night the commodities, once after each two-hour candle (Heiken Ashi)
     # India, by its own exchange's days
     add("india.yml", nse_day(t.date()) and ((3 <= h <= 9 and m % 15 == 4) or (h in (10, 11) and m == 12)))
-    add("pnf-bars.yml", nse_day(t.date()) and m % 30 == 13 and "04:13" <= t.strftime("%H:%M") <= "09:43", only="in")      # point and figure of Nifty and Bank Nifty
+    add("pnf-bars.yml", nse_day(t.date()) and m % 30 == 28 and "04:28" <= t.strftime("%H:%M") <= "09:58", only="in")      # Nifty and Bank Nifty: thirteen minutes after a two-hour candle closes (11:15 AM, 1:15 and 3:15 PM in Mumbai)
     add("pnf-bars.yml", nse_day(t.date()) and (h, m) == (10, 43), only="in", full="true")
     add("india-eod.yml", (nse_day(t.date()) and (h, m) in ((14, 20), (16, 35))) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
     add("india-flows.yml", dow <= 6 and m == 50 and h in (2, 5, 9) and (nse_day(t.date()) or nse_day(t.date() - timedelta(days=1))))

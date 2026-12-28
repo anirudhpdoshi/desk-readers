@@ -11,7 +11,7 @@ Futures: the contract the desk prices, for as long as it has traded; before that
 change of contract never looks like a move. Times are minutes since 1970 (UTC). The page draws boxes from these closes; nothing here is estimated.
 Grain options come from Interactive Brokers through Claude's tasks (opt_bars.py), because no free feed carries them.
 
-  python scripts/pnf_bars.py [--full] [--dry-run] [--only corn,spx | --only in]      `in` = the Indian indexes, read on NSE's own days (without --only they are left out);
+  python scripts/pnf_bars.py [--full] [--dry-run] [--only corn,spx | --only in]      `in` = the Indian indexes, read on NSE's own days (without --only they are left out), `cm` = the commodities, at night;
   --full also reads the daily and one-hour closes (once a day, after the close)"""
 import os
 import sys
@@ -241,7 +241,7 @@ def options(k, full, prev, today):
 
 
 def main():
-    a = sys.argv[1:]; full, dry = "--full" in a, "--dry-run" in a; only = a[a.index("--only") + 1].split(",") if "--only" in a else [k for k in M if M[k][3] != "in"]; only = [k for k in M if M[k][3] == "in"] if only == ["in"] else only
+    a = sys.argv[1:]; full, dry = "--full" in a, "--dry-run" in a; only = a[a.index("--only") + 1].split(",") if "--only" in a else [k for k in M if M[k][3] != "in"]; only = [k for k in M if M[k][3] == only[0]] if only in (["in"], ["cm"]) else only
     now = datetime.now(timezone.utc); stamp = now.isoformat(timespec="seconds"); out, err = {}, {}
     for k in only:
         try:

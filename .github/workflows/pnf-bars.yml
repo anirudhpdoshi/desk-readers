@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       full: { description: "also the daily and one-hour closes", type: boolean, default: false }
-      only: { description: "in = Nifty and Bank Nifty; empty = the US and commodity markets", type: string, default: "" }
+      only: { description: "in = Nifty and Bank Nifty; cm = the commodities; empty = the US and commodity markets", type: string, default: "" }
 permissions:
   contents: read
   id-token: write    # signs in to the desk's private store on Cloudflare as this job (scripts/desk_files.py); no key
