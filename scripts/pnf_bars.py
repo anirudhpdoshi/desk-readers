@@ -3,6 +3,7 @@
 also, like for last 3 years or maybe 10 years") -> one file a market on the `pnf` branch, read only when that chart is opened.
 
   pf_<id>.json    d = daily closes for ten years, h = one-hour closes for up to two years, m = 5-minute closes for up to 60 days (what Yahoo keeps)
+  ha_<id>.json, ha5_<id>.json    candles for the Heiken Ashi charts (ha_bars.py), out of the same readings
   pfo_<id>.json   the at-the-money call and put of the nearest monthly expiry of the index's own ETF (SPY, QQQ, DIA; the monthly SPX and NDX contracts
                   hardly trade between the big blocks), with each day's open interest. Last trades only: a bar without a
                   trade is left out, because repeating an old price would draw moves that never happened
@@ -18,7 +19,9 @@ from datetime import date, datetime, timedelta, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import desk_files as DF   # noqa: E402
+import ha_bars as HA      # noqa: E402
 import history as H       # noqa: E402
+import ranges as R        # noqa: E402
 import ud_common as UDC   # noqa: E402
 
 YEARS = 10
@@ -39,9 +42,20 @@ def mins(ts):
     return int(ts.timestamp() // 60)
 
 
+_READ = {}
+
+
+def frame(sym, period, interval):
+    """one reading of Yahoo, shared by the two kinds of chart"""
+    k = (sym, period, interval)
+    if k not in _READ:
+        _READ[k] = UDC.yf().Ticker(sym).history(period=period, interval=interval, auto_adjust=False)
+    return _READ[k]
+
+
 def bars(sym, period, interval, div=1.0, traded=False):
     """[[minute, close]] of a symbol; with traded=True [[minute, close, volume]] of the bars in which it really traded"""
-    h = UDC.yf().Ticker(sym).history(period=period, interval=interval, auto_adjust=False)
+    h = frame(sym, period, interval)
     out = []
     for t, r in h.iterrows():
         c, v = float(r["Close"]), float(r.get("Volume") or 0)
@@ -101,6 +115,16 @@ def daily(k, sym):
     return rows, con, spliced, n, fac
 
 
+_OWN = {}
+
+
+def own_contract(k):
+    """the contract the desk prices, asked once a run"""
+    if k not in _OWN:
+        _OWN[k] = next((s for s in ([H.front_contract(k, M[k][0])] if M[k][0].endswith("=F") else []) if s), None) or M[k][0]
+    return _OWN[k]
+
+
 def market(k, full, prev):
     sym, name, dec, grp, unit = M[k]; div = 100.0 if k in H.CENTS else 1.0; out = dict(prev or {})
     out.update(id=k, name=name, dec=dec, grp=grp, unit=unit)
@@ -110,7 +134,7 @@ def market(k, full, prev):
         if len(rows) < 250:
             raise ValueError(f"only {len(rows)} days")
         out.update(d=pack(rows), contract=(con or "").split(".")[0], spliced=spliced, rolls=n)
-    own = next((s for s in ([H.front_contract(k, sym)] if sym.endswith("=F") else []) if s), None) or sym
+    own = own_contract(k)
     same = (prev or {}).get("contract") == out.get("contract")
     for x in ("m", "h") if full or not out.get("h") else ("m",):
         per, iv = SPAN[x]
@@ -125,6 +149,43 @@ def market(k, full, prev):
             raise ValueError(f"only {len(rows)} bars of {iv}")
         out[x] = pack(rows)
     return out
+
+
+def candle_files(k, full, prev, prev5, own):
+    """(two-hour and daily candles, 5-minute candles) of one market, out of the readings market() has just made where they are the same"""
+    sym, name, dec, grp, unit = M[k]; div = 100.0 if k in H.CENTS else 1.0; fut = sym.endswith("=F"); base = date(1970, 1, 1); own = own or sym
+    day = (lambda t: (datetime.fromtimestamp(t * 60, timezone.utc).astimezone(HA.NY) + timedelta(hours=4 if k in HA.CBOT else 6)).date().isoformat()) if fut else (lambda t: datetime.fromtimestamp(t * 60, timezone.utc).astimezone(HA.IST if grp == "in" else HA.NY).date().isoformat())
+    head = {"id": k, "name": name, "dec": dec, "grp": grp, "unit": unit, "contract": own.split(".")[0] if own != sym else ""}; same = (prev or {}).get("contract") == head["contract"]
+    m = HA.candles(frame(own, "60d" if (own, "60d", "5m") in _READ else "5d", "5m"), div); out = dict(prev or {}); out.update(head); H5 = HA.two_hours(HA.last_days(m, 5, day), k, grp)
+    if full or not out.get("d") or not same:
+        iso = lambda r: (base + timedelta(days=r[0])).isoformat()
+        def days(s):
+            return [[(datetime.fromtimestamp(r[0] * 60, timezone.utc).date() - base).days] + r[1:] for r in HA.candles(daily_frame(s), div)]
+        raw = cont = days(sym); rolls = 0
+        if sym in R.ROLL_CYCLE and len(raw) > 2:
+            import numpy as np
+            a = [np.array([r[i] for r in raw], dtype=float) for i in range(1, 5)]; o, h, l, c, L = R.roll_adjust(sym, [iso(r) for r in raw], *a); rolls = len(L); cont = [[r[0], float(o[i]), float(h[i]), float(l[i]), float(c[i]), r[5]] for i, r in enumerate(raw)]
+        its = days(own) if own != sym else []; D, since = HA.join(cont, its, HA.in_earnest([[iso(r), r[5]] for r in its]), iso)
+        good = {r[0] for r in H.no_bad_prints([[r[0], r[4]] for r in D])}; D = [r for r in D if r[0] in good]
+        if len(D) < 250:
+            raise ValueError(f"only {len(D)} daily candles")
+        fac = {iso(b): a[4] / b[4] for a, b in zip([r for r in D if not since or iso(r) < since], [r for r in raw if r[0] in good and (not since or iso(r) < since)])}; known = sorted(fac)
+        near = lambda d: fac.get(d) or fac[max([x for x in known if x <= d] or [known[0]])]
+        old = [[r[0]] + [x * near(day(r[0])) for x in r[1:5]] + [r[5]] for r in HA.candles(frame(sym, "730d", "1h"), div)] if known else []
+        new = HA.candles(frame(own, "730d", "1h"), div) if own != sym else []
+        rows = ([r for r in old if day(r[0]) < since] + [r for r in new if day(r[0]) >= since]) if since else old
+        out.update(d=HA.pack(D, dec), h=HA.pack(HA.merge(HA.two_hours(rows, k, grp), H5, HA.KEEP_H * 1440), dec), since=since, rolls=rolls if sym in R.ROLL_CYCLE else None)
+    else:
+        out["h"] = HA.pack(HA.merge(HA.unpack(out["h"], dec), H5, HA.KEEP_H * 1440), dec)
+    five = HA.last_days(HA.merge(HA.unpack((prev5 or {}).get("m"), dec) if same else [], m), HA.DAYS5, day)
+    return out, dict(head, m=HA.pack([r[:6] for r in five], dec))
+
+
+def daily_frame(s):
+    k = (s, "10y", "1d")
+    if k not in _READ:
+        _READ[k] = H.PC.ticker_daily(UDC.yf(), s, period=f"{YEARS}y")
+    return _READ[k]
 
 
 def monthly(days, today):
@@ -192,6 +253,11 @@ def main():
             print(f"{k:10s} {r.get('contract') or M[k][0]:9s} d {len(r['d']['t'])}  h {len(r['h']['t'])}  m {len(r['m']['t'])}  last {r['m']['c'][-1]}")
         except Exception as e:
             err[k] = f"{type(e).__name__}: {e}"[:160]; print("!", k, err[k]); continue
+        try:
+            a, b = candle_files(k, full, DF.get("pnf", f"ha_{k}.json", {}) or {}, DF.get("pnf", f"ha5_{k}.json", {}) or {}, own_contract(k)); a["updated_at"] = b["updated_at"] = stamp; out[f"ha_{k}.json"], out[f"ha5_{k}.json"] = a, b
+            print(f"  candles  days {len(a['d']['t'])}  two hours {len(a['h']['t'])}  5 min {len(b['m']['t'])}" + (f"  own contract since {a['since']}" if a.get("since") else ""))
+        except Exception as e:
+            err[k + " candles"] = f"{type(e).__name__}: {e}"[:160]; print("!", k, "candles", err[k + " candles"])
         if k in OPT:
             try:
                 o = options(k, full, DF.get("pnf", f"pfo_{k}.json", {}) or {}, now.date()); o["updated_at"] = stamp; out[f"pfo_{k}.json"] = o; s = o["strikes"][0]
