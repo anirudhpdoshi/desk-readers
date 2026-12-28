@@ -7,8 +7,8 @@ commodity") -> on the `pnf` branch, read only when that chart is opened:
 
 Two-hour candles start with the session: 9:15 in Mumbai, 9:30 in New York for the stock indexes, even hours in New York for futures. What is left of a session after its
 last full candle (3:15 in Mumbai, 3:30 for the US indexes, 2:00 for the CBOT markets) is kept with k = 0: the method does not count it as a candle, but a stop can be hit in it.
-Futures: the contract the desk prices from the day trading moved over to it; before that the nearest contract, with the contract changes taken out where the desk knows them.
-Nothing is estimated. Runs inside pnf_bars.py, so Yahoo is asked once for both charts."""
+Futures: only the contract the desk prices, from the day it trades regularly. Yahoo's line of the nearest contract is not used: around every change it jumps back and forth
+between two contracts for up to two weeks, and thin expiring contracts open at prices nobody paid (checked Dec 28 2026). Nothing is joined or estimated. Runs inside pnf_bars.py, so Yahoo is asked once for both charts."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -53,22 +53,8 @@ def two_hours(rows, k, grp):
     return out
 
 
-def taken_over(own, near, n=5, share=0.5):
-    """the first day from which the contract itself trades at least half of what the nearest one does, for good; both = [[date, contracts]]. When it has not yet taken
-    over: the last day both have, so the price level is the desk's own"""
-    O, N = dict(own), dict(near); days = sorted(set(O) & set(N))
-    if not days:
-        return None
-    since = days[0]
-    for i, d in enumerate(days):
-        w = days[max(0, i - n + 1):i + 1]
-        if sum(O[x] for x in w) < share * sum(N[x] for x in w) or not sum(O[x] for x in w):
-            since = days[min(i + 1, len(days) - 1)]
-    return since
-
-
 def mend(days, hours, day_of):
-    """a day that Yahoo gives as one price (thin nearest contracts of platinum, palladium, silver) takes its open, high, low and close from that day's shorter candles"""
+    """a day that Yahoo gives as one price takes its open, high, low and close from that day's shorter candles"""
     H = {}
     for r in hours:
         q = H.setdefault(day_of(r[0]), [r[1], r[2], r[3], r[4]]); q[1], q[2], q[3] = max(q[1], r[2]), min(q[2], r[3]), r[4]
@@ -86,97 +72,21 @@ def real_from(rows, n=60, most=0.1):
     return rows[cut:]
 
 
-def last_trades(k, days):
-    """the last trading days of the monthly energy contracts among `days` (dates, sorted), by the exchange's rules: crude three business days before the 25th, natural gas
-    three business days before the month ends, Brent (last day) the month's last business day. Yahoo's nearest contract changes on the day after"""
-    M = {}
-    for d in days:
-        M.setdefault(d[:7], []).append(d)
-    out = []
-    for m, L in list(M.items())[:-1]:      # a month that is still running is not cut
-        if k == "wti":
-            b = [d for d in L if d[8:] < "25"]; n = 3 if m + "-25" in L else 4; out += b[-n:][:1] if len(b) >= 10 else []
-        elif len(L) >= 15:
-            out += [L[-3]] if k == "natgas" else [L[-1]] if k == "brent" else []
-    return out
-
-
-def energy_adjust(k, rows, day):
-    """the daily candles without the jumps of a change of contract: everything before is scaled by the new contract's open against the old one's close, as for the grains.
-    The overnight move of that one day cannot be told from the change and is left out. -> (rows, number of changes)"""
-    ends = set(last_trades(k, [day(r[0]) for r in rows])); out, f, n = [], 1.0, 0
-    for i in range(len(rows) - 1, -1, -1):
-        r = rows[i]; out.append([r[0]] + [x * f for x in r[1:5]] + r[5:])
-        if i and day(rows[i - 1][0]) in ends:
-            g = r[1] / rows[i - 1][4]
-            if 0.3 < g < 3:
-                f *= g; n += 1
-    return out[::-1], n
-
-
-SETTLE = {"wti": 14.5, "brent": 14.5, "natgas": 14.5, "gold": 13.5, "silver": 13.42, "copper": 13.0, "platinum": 13.08, "palladium": 13.0}      # hours, New York; the grains settle on their last bar
-TOL = {"wti": 1.2, "brent": 1.2, "natgas": 1.5}
-
-
-def hour_factors(k, raw, fac, hours, day):
-    """{date: factor} that brings Yahoo's one-hour prices of the nearest contract to one level. They change contract up to three weeks before the daily prices do; in that time the daily
-    close is the old contract's and the hours are the new one's, so the difference between the two is known. raw = {date: daily close}, fac = {date: factor of the daily candles}"""
-    S, R = {}, {}
-    for r in hours:
-        e = datetime.fromtimestamp(r[0] * 60, UTC).astimezone(NY); d = day(r[0]); q = R.setdefault(d, [r[2], r[3]]); q[0], q[1] = max(q[0], r[2]), min(q[1], r[3])
-        if k in SETTLE:
-            h = e.hour + e.minute / 60; w = SETTLE[k]
-            if h <= w < h + 1:
-                S[d] = r[1] + (r[4] - r[1]) * (w - h)
-        elif 9 <= e.hour < 15:
-            S[d] = r[4]
-    D = [d for d in sorted(raw) if d in S]; tol = TOL.get(k, 0.8) / 100; other, inside, calm = {}, False, 0
-    for i, d in enumerate(D):
-        x = raw[d] / S[d]; out = max(raw[d] / R[d][0] - 1, 1 - raw[d] / R[d][1])
-        rolled = i and abs(fac.get(D[i - 1], 1) / fac.get(d, 1) - 1) > 1e-6
-        if inside and rolled:
-            inside = False
-        if not inside and not rolled and abs(x - 1) > tol and out > 0.002:
-            inside, calm = True, 0
-        elif inside:
-            calm = calm + 1 if abs(x - 1) < tol / 2 else 0
-            if calm >= 2:
-                inside = False; other[D[i - 1]] = None
-        other[d] = x if inside else None
-    F, f = {}, 1.0
-    for i in range(len(D) - 1, -1, -1):
-        F[D[i]] = f
-        if not i:
-            break
-        a, b = other[D[i - 1]], other[D[i]]; step = fac.get(D[i - 1], 1) / fac.get(D[i], 1)
-        if a is None and b is not None:
-            f /= b                                 # the hours changed contract on this day
-        elif a is None and abs(step - 1) > 1e-6:
-            f *= step                              # days and hours changed on the same day
-    return F, sum(1 for i in range(1, len(D)) if other[D[i]] is not None and other[D[i - 1]] is None)
-
-
-def apart(days, hours, on, day, by=0.01):
-    """the days whose close lies more than a hundredth outside what the hours traded: a change of contract that was not taken out would show here"""
-    R = {}
-    for r in hours:
-        q = R.setdefault(day(r[0]), [r[2], r[3]]); q[0], q[1] = max(q[0], r[2]), min(q[1], r[3])
-    return [on(r[0]) for r in days if on(r[0]) in R and max(r[4] / R[on(r[0])][0] - 1, 1 - r[4] / R[on(r[0])][1]) > by]
-
-
-def scale(rows, f):
-    return [[r[0]] + [round(x * f, 6) for x in r[1:5]] + list(r[5:]) for r in rows]
-
-
-def join(old, own, since, day):
-    """the contract itself from the day trading moved over to it, the nearest contract before, brought to the same level on the day they meet"""
-    if not since or not own:
-        return old, None
-    tail = [r for r in own if day(r[0]) >= since]; O = {day(r[0]): r[4] for r in old}; T = {day(r[0]): r[4] for r in tail}
-    meet = next((d for d in sorted(T) if d in O), None)
-    if not tail or not meet:
-        return (tail or old), None
-    return scale([r for r in old if day(r[0]) < since], T[meet] / O[meet]) + tail, since
+def regular(rows, day, share=0.75, n=20):
+    """the rows from the day on which a contract trades regularly: from there no twenty days in a row hold less than three quarters of the candles of its last twenty days"""
+    C = {}
+    for r in rows:
+        d = day(r[0]); C[d] = C.get(d, 0) + 1
+    D = sorted(C)
+    if len(D) <= n:
+        return rows
+    want = share * sorted(C[d] for d in D[-n:])[n // 2]; cut = 0
+    for i in range(n, len(D) + 1):
+        if sum(C[d] for d in D[i - n:i]) / n < want:
+            cut = i - n + 1
+    while cut < len(D) - 1 and C[D[cut]] < want:
+        cut += 1
+    return [r for r in rows if day(r[0]) >= D[cut]]
 
 
 def merge(old, new, keep=None):
