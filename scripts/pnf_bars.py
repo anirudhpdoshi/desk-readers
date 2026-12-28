@@ -158,14 +158,14 @@ def candle_files(k, full, prev, prev5, own):
     head = {"id": k, "name": name, "dec": dec, "grp": grp, "unit": unit, "contract": own.split(".")[0] if own != sym else ""}; same = (prev or {}).get("contract") == head["contract"]
     m = HA.candles(frame(own, "60d" if (own, "60d", "5m") in _READ else "5d", "5m"), div); out = dict(prev or {}); out.update(head); H5 = HA.two_hours(HA.last_days(m, 5, day), k, grp)
     if full or not out.get("d") or not same:
-        iso = lambda r: (base + timedelta(days=r[0])).isoformat()
+        on = lambda n: (base + timedelta(days=n)).isoformat(); iso = lambda r: on(r[0])
         def days(s):
             return [[(datetime.fromtimestamp(r[0] * 60, timezone.utc).date() - base).days] + r[1:] for r in HA.candles(daily_frame(s), div)]
         raw = cont = days(sym); rolls = 0
         if sym in R.ROLL_CYCLE and len(raw) > 2:
             import numpy as np
             a = [np.array([r[i] for r in raw], dtype=float) for i in range(1, 5)]; o, h, l, c, L = R.roll_adjust(sym, [iso(r) for r in raw], *a); rolls = len(L); cont = [[r[0], float(o[i]), float(h[i]), float(l[i]), float(c[i]), r[5]] for i, r in enumerate(raw)]
-        its = days(own) if own != sym else []; D, since = HA.join(cont, its, HA.in_earnest([[iso(r), r[5]] for r in its]), iso)
+        its = days(own) if own != sym else []; D, since = HA.join(cont, its, HA.in_earnest([[iso(r), r[5]] for r in its]), on)
         good = {r[0] for r in H.no_bad_prints([[r[0], r[4]] for r in D])}; D = [r for r in D if r[0] in good]
         if len(D) < 250:
             raise ValueError(f"only {len(D)} daily candles")
