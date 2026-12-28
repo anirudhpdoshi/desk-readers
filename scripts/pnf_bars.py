@@ -159,21 +159,34 @@ def candle_files(k, full, prev, prev5, own):
     m = HA.candles(frame(own, "60d" if (own, "60d", "5m") in _READ else "5d", "5m"), div); out = dict(prev or {}); out.update(head); H5 = HA.two_hours(HA.last_days(m, 5, day), k, grp)
     if full or not out.get("d") or not same:
         on = lambda n: (base + timedelta(days=n)).isoformat(); iso = lambda r: on(r[0])
+        z = HA.IST if grp == "in" else HA.NY
         def days(s):
-            return [[(datetime.fromtimestamp(r[0] * 60, timezone.utc).date() - base).days] + r[1:] for r in HA.candles(daily_frame(s), div)]
+            return [[(datetime.fromtimestamp(r[0] * 60, timezone.utc).astimezone(z).date() - base).days] + r[1:] for r in HA.candles(daily_frame(s), div)]
         raw = cont = days(sym); rolls = 0
         if sym in R.ROLL_CYCLE and len(raw) > 2:
             import numpy as np
             a = [np.array([r[i] for r in raw], dtype=float) for i in range(1, 5)]; o, h, l, c, L = R.roll_adjust(sym, [iso(r) for r in raw], *a); rolls = len(L); cont = [[r[0], float(o[i]), float(h[i]), float(l[i]), float(c[i]), r[5]] for i, r in enumerate(raw)]
-        its = days(own) if own != sym else []; D, since = HA.join(cont, its, HA.in_earnest([[iso(r), r[5]] for r in its]), on)
+        its = days(own) if own != sym else []; D, since = HA.join(cont, its, HA.taken_over([[iso(r), r[5]] for r in its], [[iso(r), r[5]] for r in raw]), on)
         good = {r[0] for r in H.no_bad_prints([[r[0], r[4]] for r in D])}; D = [r for r in D if r[0] in good]
-        if len(D) < 250:
-            raise ValueError(f"only {len(D)} daily candles")
         fac = {iso(b): a[4] / b[4] for a, b in zip([r for r in D if not since or iso(r) < since], [r for r in raw if r[0] in good and (not since or iso(r) < since)])}; known = sorted(fac)
         near = lambda d: fac.get(d) or fac[max([x for x in known if x <= d] or [known[0]])]
-        old = [[r[0]] + [x * near(day(r[0])) for x in r[1:5]] + [r[5]] for r in HA.candles(frame(sym, "730d", "1h"), div)] if known else []
-        new = HA.candles(frame(own, "730d", "1h"), div) if own != sym else []
-        rows = ([r for r in old if day(r[0]) < since] + [r for r in new if day(r[0]) >= since]) if since else old
+        hc = HA.candles(frame(sym, "730d", "1h"), div); old = [[r[0]] + [x * near(day(r[0])) for x in r[1:5]] + [r[5]] for r in hc] if known else []
+        new, want = [], sum(1 for r in hc if since and day(r[0]) >= since)
+        for per in ("730d", "1y", "6mo", "3mo", "1mo") if since else ():      # Yahoo gives next to nothing for a long period of some contracts
+            try:
+                x = [r for r in HA.candles(frame(own, per, "1h"), div) if day(r[0]) >= since]
+            except Exception:
+                x = []
+            new = x if len(x) > len(new) else new
+            if len(new) >= 0.7 * want:
+                break
+        if since and len(new) < 0.7 * want:      # still not enough of its own: the nearest contract stays, brought to the desk's level like the days
+            j = {iso(r): r[4] for r in D}; w = {iso(r): r[4] for r in raw}; new = [[r[0]] + [x * j[day(r[0])] / w[day(r[0])] for x in r[1:5]] + [r[5]] for r in hc if day(r[0]) >= since and w.get(day(r[0])) and j.get(day(r[0]))]
+            print("   ", k, "hours: the nearest contract, scaled")
+        rows = HA.merge([r for r in old if day(r[0]) < since] if since else old, new)
+        D = HA.real_from(HA.mend(D, rows, lambda t: (date.fromisoformat(day(t)) - base).days))
+        if len(D) < 250 or len(rows) < 1000:
+            raise ValueError(f"only {len(D)} daily candles, {len(rows)} hours")
         out.update(d=HA.pack(D, dec), h=HA.pack(HA.merge(HA.two_hours(rows, k, grp), H5, HA.KEEP_H * 1440), dec), since=since, rolls=rolls if sym in R.ROLL_CYCLE else None)
     else:
         out["h"] = HA.pack(HA.merge(HA.unpack(out["h"], dec), H5, HA.KEEP_H * 1440), dec)

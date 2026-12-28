@@ -7,7 +7,7 @@ commodity") -> on the `pnf` branch, read only when that chart is opened:
 
 Two-hour candles start with the session: 9:15 in Mumbai, 9:30 in New York for the stock indexes, even hours in New York for futures. What is left of a session after its
 last full candle (3:15 in Mumbai, 3:30 for the US indexes, 2:00 for the CBOT markets) is kept with k = 0: the method does not count it as a candle, but a stop can be hit in it.
-Futures: the contract the desk prices from the day it traded in earnest; before that the nearest contract, with the contract changes taken out where the desk knows them.
+Futures: the contract the desk prices from the day trading moved over to it; before that the nearest contract, with the contract changes taken out where the desk knows them.
 Nothing is estimated. Runs inside pnf_bars.py, so Yahoo is asked once for both charts."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -53,18 +53,37 @@ def two_hours(rows, k, grp):
     return out
 
 
-def in_earnest(vol, share=0.2, n=10):
-    """the first day from which a contract kept trading at least a fifth of its best ten days; vol = [[date, contracts]]"""
-    if len(vol) < n:
+def taken_over(own, near, n=5, share=0.5):
+    """the first day from which the contract itself trades at least half of what the nearest one does, for good; both = [[date, contracts]]. When it has not yet taken
+    over: the last day both have, so the price level is the desk's own"""
+    O, N = dict(own), dict(near); days = sorted(set(O) & set(N))
+    if not days:
         return None
-    avg = [sum(v for _, v in vol[max(0, i - n + 1):i + 1]) / min(n, i + 1) for i in range(len(vol))]; top = max(avg)
-    if not top:
-        return None
-    first = 0
-    for i, a in enumerate(avg[:-n] if len(avg) > 2 * n else avg):
-        if a < share * top:
-            first = i + 1
-    return vol[min(first, len(vol) - 1)][0]
+    since = days[0]
+    for i, d in enumerate(days):
+        w = days[max(0, i - n + 1):i + 1]
+        if sum(O[x] for x in w) < share * sum(N[x] for x in w) or not sum(O[x] for x in w):
+            since = days[min(i + 1, len(days) - 1)]
+    return since
+
+
+def mend(days, hours, day_of):
+    """a day that Yahoo gives as one price (thin nearest contracts of platinum, palladium, silver) takes its open, high, low and close from that day's shorter candles"""
+    H = {}
+    for r in hours:
+        q = H.setdefault(day_of(r[0]), [r[1], r[2], r[3], r[4]]); q[1], q[2], q[3] = max(q[1], r[2]), min(q[2], r[3]), r[4]
+    return [[r[0]] + H[r[0]] + [r[5]] if r[2] == r[3] and r[0] in H and H[r[0]][1] > H[r[0]][2] else r for r in days]
+
+
+def real_from(rows, n=60, most=0.1):
+    """the rows from which on no sixty candles in a row hold more than a tenth of candles without a high and a low"""
+    f = [1 if r[2] == r[3] else 0 for r in rows]; cut = 0
+    for i in range(n, len(rows) + 1):
+        if sum(f[i - n:i]) > most * n:
+            cut = i - 1
+    while cut and cut < len(rows) and f[cut]:
+        cut += 1
+    return rows[cut:]
 
 
 def scale(rows, f):
@@ -72,7 +91,7 @@ def scale(rows, f):
 
 
 def join(old, own, since, day):
-    """the contract itself from the day it traded in earnest, the nearest contract before, brought to the same level on the day they meet"""
+    """the contract itself from the day trading moved over to it, the nearest contract before, brought to the same level on the day they meet"""
     if not since or not own:
         return old, None
     tail = [r for r in own if day(r[0]) >= since]; O = {day(r[0]): r[4] for r in old}; T = {day(r[0]): r[4] for r in tail}
