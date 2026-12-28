@@ -168,11 +168,11 @@ def candle_files(k, full, prev, prev5, own):
             hours = x
         T = HA.merge(HA.two_hours(hours, k, grp), H5, HA.KEEP_H * 1440); T = HA.real_from(HA.regular(T, day)) if fut else T
         D = [[(datetime.fromtimestamp(r[0] * 60, timezone.utc).astimezone(z).date() - base).days] + r[1:] for r in HA.candles(daily_frame(own), div)]; D = HA.real_from(HA.mend(D, hours, num))
-        if len(D) < 60 or len(T) < 150:
+        if len(D) < 40 and len(T) < 60:
             raise ValueError(f"only {len(D)} daily and {len(T)} two-hour candles")
-        out.update(d=HA.pack(D, dec), h=HA.pack(T, dec), since=day(T[0][0])); [out.pop(x, None) for x in ("rolls",)]
+        T = T if len(T) >= 60 else []; out.update(d=HA.pack(D, dec), h=HA.pack(T, dec), since=day(T[0][0]) if T else None); out.pop("rolls", None)      # too few regular two-hour candles: none, and the page says so
     else:
-        out["h"] = HA.pack(HA.merge(HA.unpack(out["h"], dec), H5, HA.KEEP_H * 1440), dec)
+        out["h"] = HA.pack(HA.merge(HA.unpack(out["h"], dec), H5, HA.KEEP_H * 1440), dec) if out["h"]["t"] else out["h"]
     five = HA.last_days(HA.merge(HA.unpack((prev5 or {}).get("m"), dec) if same else [], m), HA.DAYS5, day)
     return out, dict(head, m=HA.pack([r[:6] for r in five], dec))
 
