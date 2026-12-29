@@ -129,11 +129,16 @@ def hunts(t):
     return [(w, t.date().isoformat()) for w, (a, b, k) in HUNT.items() if nse_day(t.date()) and a <= u <= b and (n - int(a[:2]) * 60 - int(a[3:])) % k == 0]
 
 
+# a job whose rhythm was changed: since when the list above is true for it. System health looks 24 hours back, and called World markets "missed" 96 times on
+# Dec 29 2026, minutes after its rounds went from fifteen minutes to five. Add a line here with every change of rhythm
+SINCE = {"world-markets.yml": datetime(2026, 12, 29, 18, 30, tzinfo=UTC)}
+
+
 def slots(wf, t0, t1):
     """the minutes in which a workflow is due between two times"""
     out, t = [], t0.astimezone(UTC).replace(second=0, microsecond=0)
     while t <= t1:
-        if any(w == wf and not k for w, k in due(t)):
+        if t >= SINCE.get(wf, t) and any(w == wf and not k for w, k in due(t)):
             out.append(t)
         t += timedelta(minutes=1)
     return out
