@@ -93,6 +93,7 @@ def due(t, wasde=False):
     add("pnf-bars.yml", nse_day(t.date()) and m % 30 == 28 and "04:28" <= t.strftime("%H:%M") <= "09:58", only="in")      # Nifty and Bank Nifty: thirteen minutes after a two-hour candle closes (11:15 AM, 1:15 and 3:15 PM in Mumbai)
     add("pnf-bars.yml", nse_day(t.date()) and (h, m) == (10, 43), only="in", full="true")
     add("india-eod.yml", (nse_day(t.date()) and (h, m) in ((14, 20), (16, 35))) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
+    add("india-deriv.yml", (nse_day(t.date()) and (h, m) in ((14, 26), (16, 41))) or ((h, m) == (3, 11) and nse_day(t.date() - timedelta(days=1))))      # six minutes after the exchange files. It used to wait for the end of that job, but GitHub sends no such signal for a job the scheduler started: Derivatives stood at Dec 24 for five days (found Dec 29 2026)
     add("india-flows.yml", dow <= 6 and m == 50 and h in (2, 5, 9) and (nse_day(t.date()) or nse_day(t.date() - timedelta(days=1))))
     # companies and filings
     add("us-earnings.yml", us and dow <= 5 and m == 17 and h in (14, 16, 18, 20))

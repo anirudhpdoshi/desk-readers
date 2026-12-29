@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 # which workflow writes each feed that health.py checks
 FIX = {"evcal": "refresh-data.yml", "live": "live-feed.yml", "fx_spot": "live-feed.yml", "grains_quote": "live-feed.yml", "energy": "live-feed.yml", "data": "refresh-data.yml", "macro": "refresh-data.yml",
        "grains_settle": "refresh-data.yml", "world": "world-markets.yml", "briefing": "briefing.yml", "policy": "policy-intel.yml", "policy_statements": "policy-intel.yml", "intel": "intel.yml", "gov": "gov.yml", "gov_sources": "gov.yml",
-       "ranges_closes": "ranges.yml", "india_eod": "india-eod.yml", "breakouts": "breakouts.yml", "aidebt": "aidebt-watch.yml", "india": "india.yml", "usx": "us-markets.yml", "gex": "gex.yml", "pnf": "pnf-bars.yml", "scheduler": "scheduler.yml"}   # earnings has no entry: its data key is metered, so that job is only watched
+       "ranges_closes": "ranges.yml", "india_eod": "india-eod.yml", "india_deriv": "india-deriv.yml", "breakouts": "breakouts.yml", "aidebt": "aidebt-watch.yml", "india": "india.yml", "usx": "us-markets.yml", "gex": "gex.yml", "pnf": "pnf-bars.yml", "scheduler": "scheduler.yml"}   # earnings has no entry: its data key is metered, so that job is only watched
 WAIT = [0, 10, 20, 40]          # minutes after the previous try
 KEEP, KEEP_DAYS = 60, 14
 

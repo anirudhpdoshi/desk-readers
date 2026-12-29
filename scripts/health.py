@@ -223,6 +223,7 @@ def feeds(A):
         ("india", "India Markets", "NSE / Yahoo Finance", "Delayed", india_open, 45, (A.get("india") or {}).get("updated_at")),
         ("ranges_closes", "Range engine — last closes per market", "Yahoo + India feed", "End of day", lambda t: True, "content", ranges_content(A)),
         ("india_eod", "India option chains (NSE / BSE end of day)", "NSE / BSE bhavcopy", "End of day", lambda t: True, "content", india_eod_content(A)),
+        ("india_deriv", "India derivatives page", "NSE / BSE bhavcopy", "End of day", lambda t: True, "content", india_deriv_content(A)),
         ("policy_statements", "Central-bank decision statements captured", "Central-bank sites", "Within 30 min of a decision", lambda t: True, "content", policy_content(A)),
         ("scheduler", "Scheduler clock (starts every refresh)", "GitHub Actions", "Always running", lambda t: True, "content", scheduler_content()),
     ]
@@ -291,6 +292,16 @@ def india_eod_content(A):
         return (True, E.get("updated_at"), "")
     ok = abs(float(spot) - float(n.get("last") or 0)) < 0.6
     return (ok, E.get("updated_at"), "" if ok else f"chains are not for the {sd} session (chain spot {spot}, official close {n.get('last')})")
+
+
+def india_deriv_content(A):
+    """The derivatives page is made from the exchange files and must show the same day, half an hour after they arrived at the latest (it stood still for
+    five days in December 2026 and nothing said so)."""
+    E, V = A.get("india_eod") or {}, A.get("india_deriv") or {}
+    if not E.get("day") or not E.get("updated_at"):
+        return (True, V.get("updated_at"), "")
+    late = (V.get("eod_day") or "") < E["day"] and NOW > datetime.fromisoformat(E["updated_at"].replace("Z", "+00:00")) + timedelta(hours=1)
+    return (not late, V.get("updated_at"), f"shows {V.get('eod_day')}, the exchange files are of {E['day']}" if late else "")
 
 
 def stopped(runs):
@@ -607,7 +618,7 @@ def main():
     A = {"data": artifact("main", "data.json"), "live": artifact("live", "live.json"), "world": artifact("world", "world.json"),
          "briefing": artifact("briefing", "briefing.json"), "policy": artifact("policyintel", "policy.json"),
          "intel": artifact("intel", "intel.json"), "gov": artifact("gov", "gov.json"), "earnings": artifact("earnings", "earnings.json"), "breakouts": artifact("breakouts", "breakouts.json"), "aidebt": artifact("aidebt", "aidebt_live.json"),
-         "ranges": artifact("main", "ranges.json"), "india": artifact("india", "india.json"), "usx": artifact("usx", "usx.json"), "gex": artifact("gex", "gex.json"), "pnf": artifact("pnf", "pf_spx.json"), "india_eod": artifact("indiaeod", "india_eod.json")}
+         "ranges": artifact("main", "ranges.json"), "india": artifact("india", "india.json"), "usx": artifact("usx", "usx.json"), "gex": artifact("gex", "gex.json"), "pnf": artifact("pnf", "pf_spx.json"), "india_eod": artifact("indiaeod", "india_eod.json"), "india_deriv": artifact("indiaeod", "india_deriv.json")}
     prev = artifact("health", "health.json") or {}
     api = panel_api(A, prev)
     try:
