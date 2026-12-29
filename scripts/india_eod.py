@@ -387,6 +387,8 @@ def main():
         print(f"attempt {attempt + 1}: no NSE F&O bhavcopy\n  " + "\n  ".join(miss), flush=True)
     if not fo:
         sys.exit("no NSE F&O bhavcopy in the last week")
+    if day < today and prev.get("day") == day.isoformat() and not prev.get("errors") and now.astimezone(IST).hour >= 16 and "--again" not in sys.argv:
+        print(f"india eod: NSE has not posted {today} yet; {day} is on the desk and complete"); return
     body["day"] = day.isoformat()
     chains = {}
     for k, (ex, sym, nm) in CHAINS.items():

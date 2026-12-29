@@ -123,6 +123,8 @@ jobs:
                 if [ -z "$inputs" ]; then fire "$wf"
                 elif gh workflow run "$wf" --ref main $inputs; then echo "$(date -u +%FT%TZ) dispatched $wf $inputs"; else echo "::warning::dispatch of $wf failed"; fi
               done < <(python3 scripts/clock.py "$(date -u +%FT%H:%M)" $wd || true)
+              # reports that come once a day at no fixed minute: looked for every few minutes until they are in (scripts/hunt.py)
+              sign; while read -r wf; do if [ -n "$wf" ]; then fire "$wf"; fi; done < <(TOK="$tok" timeout 45 python3 scripts/hunt.py "$(date -u +%FT%H:%M)" || true)
               if [ -n "$rw" ] && echo "$rw" | grep -q macro; then
                 if gh workflow run fred-sync.yml --ref main -f releases="10,50,46,53,54,180,192,194,9,13,14,27,97,91,95,25,51,17,101,188,351,483,221,304,363"; then echo "$(date -u +%FT%TZ) dispatched fred-sync (release watch)"; else echo "::warning::fred-sync dispatch failed"; fi
               fi

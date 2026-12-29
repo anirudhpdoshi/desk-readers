@@ -64,6 +64,7 @@ def due(t, wasde=False):
     t = t.astimezone(UTC).replace(second=0, microsecond=0)
     m, h, dow = t.minute, t.hour, t.isoweekday()                       # UTC, 1 = Monday
     e = t.astimezone(MH.NY); d, th, td = e.date(), e.hour, e.isoweekday(); hm, tm = f"{th:02d}:{m:02d}", th * 60 + m
+    u = t.strftime("%H:%M")
     out, us, off, fed, yest = [], us_day(d), rest(d), MH.federal(d), d - timedelta(days=1)
     add = lambda wf, on, **k: out.append((wf, k)) if on else None
 
@@ -72,29 +73,29 @@ def due(t, wasde=False):
     add("grain-settle.yml", MH.grain_day(d) and hm in ("14:32", "14:47", "15:05", "15:35"))
     add("fred-sync.yml", m == 45 and ((dow <= 5 and fed and h >= 11 and h % 2 == 1) or (dow == 6 and h == 14)))
     # prices: while the markets trade and once after they close
-    add("world-markets.yml", m % 15 == 7 and (MH.fx(t) or MH.fx(t - timedelta(minutes=45)) or (dow <= 5 and shut(d) and (d.month, d.day) != (1, 1) and h < 8 and m == 7)))      # Christmas: Tokyo and Shanghai trade
-    add("breakouts.yml", (us and 8 <= th < 18 and m % 5 == 2) or (m % 15 == 10 and not (us and 8 <= th < 18) and (MH.fut(t) or MH.fx(t))))
+    add("world-markets.yml", (m % 5 == 4 and (MH.fx(t) or MH.fx(t - timedelta(minutes=45)))) or (m == 4 and dow <= 5 and shut(d) and (d.month, d.day) != (1, 1) and h < 8))      # Christmas: Tokyo and Shanghai trade
+    add("breakouts.yml", m % 5 == 2 and ((us and 8 <= th < 18) or MH.fut(t) or MH.fx(t)))
     end = MH.rule("us", d); end = end if isinstance(end, int) else 960
     add("us-markets.yml", us and ((9 <= th <= 16 and m % 5 == 3 and tm <= end + 60) or hm == "17:13"))
-    add("gex.yml", us and 14 <= h <= 21 and m % 30 == 10)
-    add("ixchain.yml", us and 14 <= h <= 21 and m % 15 == 7)
+    add("gex.yml", us and 14 <= h <= 21 and m % 15 == 10)
+    add("ixchain.yml", us and 14 <= h <= 21 and m % 10 == 7)
     add("svol.yml", us and (h, m) in ((19, 35), (22, 40)))
     add("mcap-refresh.yml", us and ((14 <= h <= 20 and m % 15 == 0 and (h, m) != (14, 0)) or (h, m) in ((21, 25), (23, 5))))
     add("indices-refresh.yml", us and (h, m) == (21, 15))
     add("metals-refresh.yml", fed and (h, m) == (21, 35))
-    add("ranges.yml", ((h, m) == (22, 10) and not off) or ((h, m) == (11, 30) and nse_day(t.date())))
+    add("ranges.yml", ((h, m) == (22, 10) and not off) or ((h, m) == (10, 50) and nse_day(t.date())))
     add("history.yml", ((h, m) == (22, 20) and not off) or ((h, m) == (13, 20) and not rest(yest)))
     add("cues.yml", (m % 30 == 25 or (m % 15 == 10 and 13 <= h <= 20)) and ((dow <= 5 and 10 <= h <= 23) or (dow == 7 and h >= 22)) and trading(t, 60))
-    add("pnf-bars.yml", us and m % 30 == 13 and "09:43" <= hm <= "16:13")                       # point and figure: 5-minute closes; the page adds the last price itself
+    add("pnf-bars.yml", us and m % 15 == 13 and "09:43" <= hm <= "16:13")                       # point and figure: 5-minute closes; the page adds the last price itself
     add("pnf-bars.yml", us and hm == "17:43", full="true")                                      # and once a day the daily and one-hour closes
     add("pnf-bars.yml", th % 2 == 0 and (th >= 20 or th <= 8) and m == 13 and MH.fut(t), only="cm")      # at night the commodities, once after each two-hour candle (Heiken Ashi)
     # India, by its own exchange's days
-    add("india.yml", nse_day(t.date()) and ((3 <= h <= 9 and m % 15 == 4) or (h in (10, 11) and m == 12)))
-    add("pnf-bars.yml", nse_day(t.date()) and m % 30 == 28 and "04:28" <= t.strftime("%H:%M") <= "09:58", only="in")      # Nifty and Bank Nifty: thirteen minutes after a two-hour candle closes (11:15 AM, 1:15 and 3:15 PM in Mumbai)
+    add("india.yml", nse_day(t.date()) and ((m % 5 == 4 and "03:49" <= u <= "10:04") or (h in (10, 11) and m == 12)))
+    add("pnf-bars.yml", nse_day(t.date()) and m % 15 == 13 and "03:58" <= u <= "10:13", only="in")      # Nifty and Bank Nifty: thirteen minutes after a two-hour candle closes (11:15 AM, 1:15 and 3:15 PM in Mumbai)
     add("pnf-bars.yml", nse_day(t.date()) and (h, m) == (10, 43), only="in", full="true")
-    add("india-eod.yml", (nse_day(t.date()) and (h, m) in ((14, 20), (16, 35))) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
-    add("india-deriv.yml", (nse_day(t.date()) and (h, m) in ((14, 26), (16, 41))) or ((h, m) == (3, 11) and nse_day(t.date() - timedelta(days=1))))      # six minutes after the exchange files. It used to wait for the end of that job, but GitHub sends no such signal for a job the scheduler started: Derivatives stood at Dec 24 for five days (found Dec 29 2026)
-    add("india-flows.yml", dow <= 6 and m == 50 and h in (2, 5, 9) and (nse_day(t.date()) or nse_day(t.date() - timedelta(days=1))))
+    add("india-eod.yml", (nse_day(t.date()) and (h, m) == (16, 35)) or ((h, m) == (3, 5) and nse_day(t.date() - timedelta(days=1))))
+    add("india-deriv.yml", (nse_day(t.date()) and (h, m) == (16, 41)) or ((h, m) == (3, 11) and nse_day(t.date() - timedelta(days=1))))      # six minutes after the exchange files. It used to wait for the end of that job, but GitHub sends no such signal for a job the scheduler started: Derivatives stood at Dec 24 for five days (found Dec 29 2026)
+    add("india-flows.yml", (h, m) == (2, 50) and nse_day(t.date() - timedelta(days=1)))      # these three are the last looks; the day's reports are hunted for from the minute they can be there (HUNT below)
     # companies and filings
     add("us-earnings.yml", us and dow <= 5 and m == 17 and h in (14, 16, 18, 20))
     add("us-earnings.yml", us and m % 15 == 3 and ((dow <= 5 and (12 <= h <= 14 or h >= 21)) or (h == 0 and 2 <= dow <= 6)), calendar_only="true")
@@ -113,6 +114,19 @@ def due(t, wasde=False):
     add("gov.yml", (m % 30 == 12) if not off and 6 <= th <= 22 else (m == 12 and th % 3 == 0))
     add("health.yml", m % 5 == 0 if trading(t, 30) or busy(t) else m % 30 == 0)
     return out
+
+
+# Reports that come once a day at no fixed minute (owner, Dec 29 2026: "this new setup will make it not wait but fix everything almost real time"). They used to be
+# looked for at fixed times: on Dec 29 NSE's files were not there at 9:20 AM ET and the next look was at 11:35, and NSDL's report, out in the afternoon in Mumbai, would
+# have waited until 9:50 PM ET. Now the clock looks from the first minute they can be there, every few minutes, and stops as soon as the day is in (hunt.py asks the
+# store, not the exchange). UTC: workflow -> first look, last look, minutes between
+HUNT = {"india-eod.yml": ("12:33", "17:53", 10), "india-deriv.yml": ("12:36", "17:56", 10), "india-flows.yml": ("10:20", "18:20", 20)}
+
+
+def hunts(t):
+    """[(workflow, the session it is for)] to be looked for in the minute t, unless it is already in"""
+    t = t.astimezone(UTC).replace(second=0, microsecond=0); u, n = t.strftime("%H:%M"), t.hour * 60 + t.minute
+    return [(w, t.date().isoformat()) for w, (a, b, k) in HUNT.items() if nse_day(t.date()) and a <= u <= b and (n - int(a[:2]) * 60 - int(a[3:])) % k == 0]
 
 
 def slots(wf, t0, t1):

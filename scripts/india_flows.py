@@ -169,6 +169,8 @@ def main():
             "daily": daily, "months": dict(sorted(months.items())), "backfilled": sorted(done), "errors": errs}
     print(f"inflows: {len(daily)} reporting days (latest {max(daily) if daily else '-'}), {len(months)} months, errors {errs}")
     if not daily and not months: sys.exit("nothing parsed")
+    plain = lambda x: json.dumps({k: v for k, v in x.items() if k != "updated_at"}, sort_keys=True)
+    if prev and not dry and plain(json.loads(json.dumps(body))) == plain(prev): print("nothing new at NSDL"); return
     if dry:
         json.dump(body, open(os.path.join(root, "inflows.dry.json"), "w"), indent=1); return
     DF.put("inflows", {"inflows.json": body}, body["updated_at"])

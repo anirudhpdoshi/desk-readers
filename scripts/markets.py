@@ -2,7 +2,7 @@
 
 `python scripts/markets.py india` or `python scripts/markets.py us`. Fetches the index universe from Yahoo Finance (the
 provider the desk already uses for World Markets; quotes are delayed and labelled so) and publishes <market>.json to its own
-branch (`india`, `usx`). Runs every 15 min in the exchange session plus an end-of-day pass.
+branch (`india`, `usx`). Runs every 5 min in the exchange session plus an end-of-day pass.
 
 For each index: last, previous close, session open/high/low, change, intraday sparkline (5-min), 52-week high/low and
 distance, week / month / YTD / 52-week / 5-year high-low, returns 1W 1M 3M 6M YTD 1Y 5Y, fresh-high/low flags tested
