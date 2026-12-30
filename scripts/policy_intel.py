@@ -161,9 +161,10 @@ DOVE = [
     (r"tighter (?:financing|financial|credit)|credit stress|financial (?:instability|stress)|strains?", "financial"),
     (r"(?:lower|reduce|cut)\w* (?:the |our )?(?:policy |interest |bank )?rates?|further (?:easing|cuts?|reductions?)|less restrictive|room to (?:ease|cut)|easing (?:may|could|would) be (?:warranted|appropriate)", "guidance"),
 ]
-AV = 10   # analysis version (10: a denied need is no guidance; 9: page clutter out of the text, "pause" counts only next to rates or policy; 8: policy rate, guidance needs a rate or policy as its object; 7: minutes vote record + participant views; 6: Fed #article text): stored items scored by an older version are re-read
+AV = 11   # analysis version (11: "Voting against: None", a 12-0 vote and "a majority of participants noted" are no disagreement; 10: a denied need is no guidance; 9: page clutter out of the text, "pause" counts only next to rates or policy; 8: policy rate, guidance needs a rate or policy as its object; 7: minutes vote record + participant views; 6: Fed #article text): stored items scored by an older version are re-read
 FOREIGN = re.compile(r"\b(?:In the United States|U\.S\. economy|China|Chinese|euro area|Europe(?:an)? economy|Japan(?:ese)? economy|global (?:growth|economy|activity)|emerging market|other countries|abroad)\b", re.I)
-DISSENT = re.compile(r"voting against|dissent|preferred (?:instead )?to (?:raise|lower|cut|reduce|increase|hold|maintain|leave|keep)|voted (?:in favour|in favor|for) (?:a |an )?(?:increase|reduction|cut|hike)|(?:\d+|one|two|three|four)[–-](?:\d+|one|two|three|four) vote|(?:majority|minority) of|\d+[–-]\d+ majority vote|proposed to (?:raise|lower|cut|increase|reduce)", re.I)
+DISSENT = re.compile(r"voting against|dissent|preferred (?:instead )?to (?:raise|lower|cut|reduce|increase|hold|maintain|leave|keep)|voted (?:in favour|in favor|for) (?:a |an )?(?:increase|reduction|cut|hike)|(?:\d+|one|two|three|four)[–-](?:\d+|one|two|three|four) vote|(?:majority|minority) of (?:\d|(?:the |its )?(?:monetary policy committee|committee|mpc|(?:policy )?board|governing council)\b)|\d+[–-]\d+ majority vote|proposed to (?:raise|lower|cut|increase|reduce)", re.I)
+NO_DISSENT = re.compile(r"against (?:this|the) (?:monetary policy )?action\s*:?\s*none\b|\b\d+[–-]0 (?:majority )?vote|unanimous|forecasts? of the majority", re.I)      # Fed, Dec 30 2026: the page said "12 for, 1 against: None"
 NEG = re.compile(r"\b(?:not|no longer|nor|never|without|unlikely)\b")
 COND = re.compile(r"\b(?:could|may|might|if|would|should|possib|conditional|depend|one meeting at a time|data[- ]dependent)\w*")
 # the verb has to act on the rate or on policy: "removes the stimulus the economy needed and reduces the risk that ..." is not a cut (Bank of Canada, Dec 9 2026)
@@ -232,7 +233,7 @@ def votes(text):
         return rest[:stop.start()] if stop else rest
     def names(s):
         s = re.sub(r"\s+", " ", s).strip().rstrip(".")
-        return [n.strip() for n in re.split(r",\s*(?:and\s+)?|\s+and\s+", s) if 3 < len(n.strip()) < 40 and n.strip()[0].isupper()]
+        return [n.strip() for n in re.split(r",\s*(?:and\s+)?|\s+and\s+", s) if 3 < len(n.strip()) < 40 and n.strip()[0].isupper() and n.strip().lower() != "none"]
     f, a = seg(r"Voting for this action:"), seg(r"Voting against this action:")
     if f is None and a is None:
         return None
@@ -304,7 +305,7 @@ def analyse(text, kind=None):
            ("ease", False): "Easing signalled",
            ("hold", True): "Hold, with the door open either way", ("hold", False): "Hold signalled"}.get((g_dir, g_cond), "No explicit forward guidance")
     ev.sort(key=lambda e: -e["w"])
-    dissent = [{"q": s, "para": p} for p, s in sentences(text) if DISSENT.search(s)][:4]
+    dissent = [{"q": s, "para": p} for p, s in sentences(text) if DISSENT.search(s) and not NO_DISSENT.search(s)][:4]
     rel = sum(1 for _, s in sentences(text) if re.search(THEMES["inflation"] + "|" + THEMES["guidance"], s.lower()))
     return {"av": AV, "votes": votes(text), "views": views(text), "dissent": dissent, "relevance": rel, "policy_relevant": rel >= 4, "score": score, "label": lab, "themes": {k: round(v, 1) for k, v in th.items()}, "hawk_n": round(H, 1), "dove_n": round(D, 1),
             "guidance": {"direction": g_dir, "conditional": g_cond, "quote": g_sent, "next_action": nxt},
