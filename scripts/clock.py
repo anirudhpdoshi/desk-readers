@@ -12,16 +12,20 @@ Release minutes come from the release calendar and are added by scheduler.yml.
 
   python scripts/clock.py 2026-12-28T14:32 [--wasde]      prints one job a line: workflow file and its inputs
   python scripts/clock.py --day 2026-12-25                how often each job runs on a day"""
+import ast
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mkt_hours as MH   # noqa: E402
 
 UTC = timezone.utc
 NSEH = set(re.findall(r'"(\d{4}-\d\d-\d\d)"', re.search(r"var NSEH = \{(.*?)\};", MH.SRC.read_text(encoding="utf-8"), re.S).group(1)))
+BANKS = [datetime.fromisoformat(f"{d}T{h}").replace(tzinfo=ZoneInfo("Europe/Berlin" if z == "Europe/Frankfurt" else z)) for _, d, h, z, *_ in ast.literal_eval(re.search(
+    r"^CALENDAR = (\[.*?^\])", (Path(__file__).resolve().parent / "policy_intel.py").read_text(encoding="utf-8"), re.S | re.M).group(1)) if h]      # read as text: that file needs packages the clock does not have
 TOP6 = ((2, 15, 3, 10), (5, 15, 6, 10), (8, 15, 9, 10), (11, 25, 12, 12))      # when the six Canadian banks report
 
 
@@ -57,6 +61,13 @@ def policy_on(t):
     """central banks: working days round the clock (Tokyo and Sydney decide in our night), from Sunday 5 PM"""
     e = t.astimezone(MH.NY)
     return not rest(e.date()) or (e.weekday() == 6 and e.hour >= 17)
+
+
+def bank_minute(t):
+    """the minutes after a central bank's announced hour (decision, minutes, summary) in which its site is read: a paper is up within seconds, and until Dec 29
+    2026 it waited for the next quarter hour (the Fed's of Nov 18 reached the desk at 2:04 PM). The dates are policy_intel.py's own calendar"""
+    t = t.astimezone(UTC)
+    return any((t - x).total_seconds() // 60 in (1, 3, 7, 12) for x in BANKS if timedelta(0) <= t - x < timedelta(minutes=25))
 
 
 def due(t, wasde=False):
@@ -107,7 +118,7 @@ def due(t, wasde=False):
     add("global-grains.yml", not off and (hm in ("07:20", "12:20") or (wasde and hm in ("12:02", "12:06"))))
     # news, central banks, governments
     add("live-feed.yml", m % 30 == 20 and (MH.fx(t) or (us and 9 <= th < 20)))
-    add("policy-intel.yml", m % 15 == 4 and policy_on(t))
+    add("policy-intel.yml", (m % 15 == 4 and policy_on(t)) or bank_minute(t))
     add("intel.yml", (m % 30 == 20 and 10 <= h <= 22 or m == 50) if not off else (m == 50 and h % 2 == 0))
     add("briefing.yml", (m % 30 == 7) if busy(t) else (m == 7 and th % 3 == 0))
     add("gov.yml", not off and "13:57" <= hm <= "14:27" and 6 <= d.day <= 16 and m % 5 == 2 and m % 30 != 12)      # the monthly Treasury statement, 2 PM on the eighth working day
