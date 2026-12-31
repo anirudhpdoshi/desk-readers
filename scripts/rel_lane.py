@@ -135,6 +135,14 @@ def plausible(d, fq, today):
     return today >= t + timedelta(days=9)
 
 
+def claims_week(key, d, at):
+    """can a report published at `at` be about the week that ended on d: initial claims come 3 to 7 days after it, continuing claims 10 to 14"""
+    if key not in ("us_claims", "us_cclaims"):
+        return True
+    gap = (at.astimezone(TOR).date() - datetime.fromisoformat(d[:10]).date()).days
+    return 3 <= gap <= 7 if key == "us_claims" else 10 <= gap <= 14
+
+
 def first_print(item, w, at, now):
     """the desk's macro item with the wire's number on it, or (None, why)"""
     key, fq = item["key"], item.get("freq") or "M"
@@ -142,10 +150,13 @@ def first_print(item, w, at, now):
     d = item["obs_date"] if same else nxt(item["obs_date"], fq)
     if not same and not plausible(d, fq, now.astimezone(TOR).date()):
         return None, "the desk already holds this period"
+    # the official number came with this headline, or after it: the live job starts anew every half hour and reads the day's headlines again (Dec 31 2026)
+    seen = item.get("seen_at")
+    if not same and (not claims_week(key, d, at) or (seen and at < datetime.fromisoformat(seen) + timedelta(hours=20))):
+        return None, "already held, or another period"
     dated = "d" in w   # the second wire names its period instead of repeating the previous value
     if dated:
-        gap = (at.astimezone(TOR).date() - datetime.fromisoformat(d[:10]).date()).days
-        if (w["d"] is not None and w["d"][:7] != d[:7]) or (fq == "W" and not (3 <= gap <= 7 if key == "us_claims" else 10 <= gap <= 14)):
+        if w["d"] is not None and w["d"][:7] != d[:7]:
             return None, "already held, or another period"
     ref = w["prev"] if w["prev"] is not None else w["rev"]
     if ref is None and not dated:
@@ -271,7 +282,7 @@ class Lane(threading.Thread):
         have, n = {m["key"]: m for m in D.get("macro") or []}, 0
         for o in L:
             m = have.get(o.get("key"))
-            if m and o.get("wire") and o.get("seen_at") and (o["obs_date"] > m["obs_date"] or (o["obs_date"] == m["obs_date"] and o["value"] != m["value"] and datetime.fromisoformat(o["seen_at"]) > datetime.fromisoformat(m.get("seen_at") or "2000-01-01T00:00:00+00:00"))):
+            if m and o.get("wire") and o.get("seen_at") and claims_week(o["key"], o["obs_date"], datetime.fromisoformat(o["seen_at"])) and (o["obs_date"] > m["obs_date"] or (o["obs_date"] == m["obs_date"] and o["value"] != m["value"] and datetime.fromisoformat(o["seen_at"]) > datetime.fromisoformat(m.get("seen_at") or "2000-01-01T00:00:00+00:00"))):
                 self.over[o["key"]] = o
                 n += 1
         self.lat = list((live or {}).get("rel_lat") or [])[-40:]
