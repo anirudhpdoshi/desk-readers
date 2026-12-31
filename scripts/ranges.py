@@ -216,7 +216,7 @@ def seasonal(dates, rv20):
 
 
 def hist(sym, years=15):
-    import yfinance as yf
+    from yfix import yf
     import prior_close as PC
     h = PC.ticker_daily(yf, sym, period=f"{years}y")
     h = h.dropna(subset=["Open", "High", "Low", "Close"])
@@ -344,7 +344,7 @@ def session_check(inst):
 
 
 def iv_last(sym):
-    import yfinance as yf
+    from yfix import yf
     h = yf.Ticker(sym).history(period="1mo", interval="1d")["Close"].dropna()
     return (r2(float(h.iloc[-1])), h.index[-1].date().isoformat()) if len(h) else (None, None)
 

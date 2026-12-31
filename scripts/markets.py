@@ -344,7 +344,7 @@ def build(u, d, it, now, meta=None, closed=False):
 
 
 def fetch(now, closed=False):
-    import yfinance as yf
+    from yfix import yf
     syms = [u["sym"] for u in UNIVERSE]
     daily = yf.download(syms, period="6y", interval="1d", group_by="ticker", auto_adjust=False, progress=False, threads=True)
     intra = yf.download(syms, period="5d", interval="5m", group_by="ticker", auto_adjust=False, progress=False, threads=True, prepost=False)

@@ -42,8 +42,8 @@ BUDGET = 22 * 60          # seconds for option chains + earnings
 
 
 def yf():
-    import yfinance
-    return yfinance
+    from yfix import yf as y      # imported lazily so blocks without Yahoo still run if it is missing
+    return y
 
 
 def cone(rv, rvlast=None):

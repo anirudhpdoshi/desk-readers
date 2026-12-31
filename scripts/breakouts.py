@@ -358,7 +358,7 @@ def desk_rows(now, H, W, L):
 
 
 def fetch(syms):
-    import yfinance as yf
+    from yfix import yf
     daily = yf.download(syms, period="15mo", interval="1d", auto_adjust=False, progress=False, threads=True, group_by="ticker")
     intra = yf.download(syms, period="1d", interval="5m", auto_adjust=False, progress=False, threads=True, group_by="ticker", prepost=False)
     return daily, intra
@@ -373,7 +373,7 @@ def fill_gaps(daily, syms):
     if not gap:
         return out
     try:
-        import yfinance as yf
+        from yfix import yf
         it = yf.download(gap, period="5d", interval="15m", auto_adjust=False, progress=False, threads=True, group_by="ticker", prepost=False)
     except Exception as e:
         print("  session gaps left as they are:", type(e).__name__); return out
@@ -404,7 +404,7 @@ QUICK = {"es": "ES=F", "nq": "NQ=F", "ym": "YM=F", "rty": "RTY=F", "gold": "GC=F
 def quick():
     out = {}
     try:
-        import yfinance as yf
+        from yfix import yf
         df = yf.download(list(QUICK.values()), period="1d", interval="1m", auto_adjust=False, progress=False, threads=True,
                          group_by="ticker", prepost=True)
         for k, sym in QUICK.items():

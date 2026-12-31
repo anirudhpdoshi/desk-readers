@@ -191,7 +191,7 @@ def _ny_day(ts):
 
 
 def fetch(sym, start):
-    import yfinance as yf
+    from yfix import yf
     t = yf.Ticker(sym)
     h = t.history(start=start, interval="1d", auto_adjust=False)
     out = [(i.strftime("%Y-%m-%d"), float(c)) for i, c in zip(h.index, h["Close"]) if c == c]
@@ -229,7 +229,7 @@ def get_url(u, headers=None):
 
 def build_breadth():
     import csv, io
-    import yfinance as yf
+    from yfix import yf
     rows = list(csv.DictReader(io.StringIO(get_url(CONSTITUENTS).decode())))
     sec = {r["Symbol"]: r["GICS Sector"] for r in rows}
     yahoo = {s.replace(".", "-"): s for s in sec}

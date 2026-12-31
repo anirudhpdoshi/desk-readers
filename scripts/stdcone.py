@@ -11,7 +11,7 @@ The page adds the live price from world.json and computes σ and the cones itsel
 import json, math, sys
 from datetime import datetime, timezone
 
-import yfinance as yf
+from yfix import yf
 import prior_close as PC   # sessions Yahoo's daily series skips are put back (owner, Dec 23 2026)
 
 INST = {

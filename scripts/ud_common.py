@@ -38,8 +38,8 @@ def get(url, headers=None, **kw):
 
 
 def yf():
-    import yfinance  # imported lazily so non-Yahoo blocks still run if it's missing
-    return yfinance
+    from yfix import yf as y      # imported lazily so blocks without Yahoo still run if it is missing
+    return y
 
 
 def yahoo_last(symbol, interval="5m"):

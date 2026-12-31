@@ -275,8 +275,8 @@ def evaluate_alerts(rec, state, now_utc, cooldown_min=COOLDOWN_MIN):
 
 # ================================================================== data collection
 def yf():
-    import yfinance
-    return yfinance
+    from yfix import yf as y      # imported lazily so blocks without Yahoo still run if it is missing
+    return y
 
 
 ROLL_TOL_PCT = 1.0   # continuous-futures roll guard: series prior close vs Yahoo's previous close for the quoted contract
@@ -396,13 +396,14 @@ def _fetch_batch(universe, now_utc):
             tz = ZoneInfo(EXCHANGES[u["ex"]]["tz"])
             if EXCHANGES[u["ex"]].get("fx") and it is not None:      # not the copies of Friday's last price that Yahoo adds over the weekend
                 it = it[[PC.fx_trading(x) for x in it.index.to_pydatetime()]]
-            if it is not None and len(it):
+            day_only = it is None or not len(it)
+            if not day_only:
                 last_ts = it.index[-1].to_pydatetime().astimezone(timezone.utc)
                 last = float(it["Close"].iloc[-1])
                 sess = last_ts.astimezone(tz).date() if not (EXCHANGES[u["ex"]].get("fx") or EXCHANGES[u["ex"]].get("globex") or EXCHANGES[u["ex"]].get("grains")) \
                     else d.index[-1].date()
             else:
-                last_ts = d.index[-1].to_pydatetime().replace(tzinfo=timezone.utc)
+                last_ts = min(datetime(*d.index[-1].timetuple()[:3], 12, tzinfo=timezone.utc), now_utc)      # a daily row has a day and no time; midnight UTC read as 7 PM of the evening before (aluminium, iron ore)
                 last = float(d["Close"].iloc[-1]); sess = d.index[-1].date()
             # today's bar = daily row dated the session date (Yahoo's daily row carries the session's open/high/low)
             # a session Yahoo's daily series skipped is put back from its own 5-minute bars, so "previous close" is never two days old
@@ -450,7 +451,7 @@ def _fetch_batch(universe, now_utc):
                              "ts": last_ts.isoformat(), "session_date": sess.isoformat(), "prev_date": prior.index[-1].date().isoformat(), "gap_filled": gap or None, "w52": w, "ma": mab,
                              "spark": [round(float(x), 6) for x in list(d["Close"].astype(float))[-30:]],
                              "spark_d": [x.strftime("%Y-%m-%d") for x in d.index[-30:]],   # session date of each spark close (1σ/2σ range panels)
-                             "bars": recent_bars(it, last_ts)}
+                             "bars": recent_bars(it, last_ts), **({"day_only": True} if day_only else {})}
         except Exception as e:
             failed.append({"id": u["id"], "sym": u["sym"], "error": f"{type(e).__name__}: {str(e)[:120]}"})
     # validation (owner, Nov 29 2026 audit item 2): a one-session move beyond what that market does is flagged, not hidden -

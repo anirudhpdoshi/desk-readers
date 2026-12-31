@@ -121,6 +121,7 @@ def fill_world(recs, now, Q=None):
             r["pct_open"] = (q["last"] / r["open"] - 1) * 100
         r["ts"] = q["ts"].astimezone(timezone.utc).isoformat()
         r["provider"] = "CNBC (Yahoo sends no later price)"
+        r.pop("day_only", None)
         if isinstance(r.get("bars"), list):
             r["bars"] = (r["bars"] + [[int(q["ts"].timestamp()), q["last"]]])[-60:]
         done.append(k)
@@ -205,14 +206,16 @@ def fill_live(D, now, tor, iso, Q=None):
     ets = datetime.fromisoformat(A["energy"]) if A.get("energy") else None
     for e in fx.get("energy") or []:
         S = {"WTI Crude": ("@CL.1", "@CL.2"), "Brent Crude": ("@LCO.1", "@LCO.2")}.get(e.get("name"))
-        L = [Q[s] for s in S or () if s in Q and e.get("last") and abs(Q[s]["last"] / e["last"] - 1) < 0.06]
         prev = e["last"] - e["chg"] if e.get("last") is not None and e.get("chg") is not None else None
-        q = min(L, key=lambda q: abs(q["last"] - e["last"])) if L else None
+        # on a new day the desk's old price is compared with the close in between, not with today's price: on Dec 31 2026 crude rose 6% and stood at the day before's price
+        far = lambda q: abs(((q["prev"] or q["last"]) if ets and q["ts"].astimezone(ET).date() > ets.astimezone(ET).date() else q["last"]) / e["last"] - 1)
+        L = [Q[s] for s in S or () if s in Q and e.get("last") and far(Q[s]) < 0.06]
+        q = min(L, key=far) if L else None
         new_day = bool(q and ets and q["ts"].astimezone(ET).date() > ets.astimezone(ET).date())
-        same = q and prev and q["prev"] and (abs(q["prev"] / prev - 1) < 0.0015 or (new_day and abs(q["last"] / e["last"] - 1) < 0.025))   # same contract = same prior close
+        same = q and prev and q["prev"] and (abs(q["prev"] / prev - 1) < 0.0015 or (new_day and far(q) < 0.025))   # same contract = same prior close
         if new_day and same:
             prev = q["prev"]
-        if same and ets and better(q, e["last"], ets, now, 6):
+        if same and ets and better(q, q["prev"] if new_day else e["last"], ets, now, 12 if new_day else 6):
             e.update(last=round(q["last"], 2), chg=round(q["last"] - prev, 2), pct=round((q["last"] / prev - 1) * 100, 2), delay="CNBC, ~10-min delay")
             done.append(e["name"])
             A["energy"] = max(A["energy"], iso(q["ts"]))
