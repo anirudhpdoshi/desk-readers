@@ -145,8 +145,12 @@ def main():
     today = now.astimezone(UDC.TOR).date()
     prev = DF.get("ixchain", "ixchain.json", {})
     oi_store = prev.get("oi_store", {}) or {}
-    out, errs = {}, {}
-    for k in IDX:
+    out, errs, waited = {}, {}, False
+    for k in list(IDX) * 2:      # Yahoo now and then answers without any chain (Dec 31 2026, 3:47 PM): what is missing is asked once more, 45 seconds later
+        if k in out:
+            continue
+        if k in errs and not waited:
+            time.sleep(45); waited = True
         try:
             out[k], snap = build(k, oi_store.get(k, {}), today)
             st = oi_store.setdefault(k, {})
@@ -159,7 +163,7 @@ def main():
             for e in list(st):
                 if e < today.isoformat():
                     del st[e]
-            ne = len(out[k]["expiries"]); nr = sum(len(x["rows"]) for x in out[k]["expiries"])
+            errs.pop(k, None); ne = len(out[k]["expiries"]); nr = sum(len(x["rows"]) for x in out[k]["expiries"])
             print(f"{k}: spot {out[k]['spot']:.2f} · fut {out[k]['fut_px']} · {ne} expiries · {nr} strike rows")
         except Exception as e:
             errs[k] = f"{type(e).__name__}: {e}"[:200]

@@ -10,7 +10,9 @@ name: Scheduler (keepalive)
 on:
   schedule:
     - cron: "41 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      handover: { description: "started by the clock that is ending: wait the few seconds until it is done", type: boolean, default: false }
   # a changed clock takes over at once. On Dec 24 2026 the running one kept its old list for hours and never started the AI debt watcher
   push:
     branches: [main]
@@ -26,7 +28,9 @@ permissions:
 # 21:22, 03:03, 08:44, 11:28 UTC). Now a cron run is its own small job: it starts a clock only when none is running.
 concurrency:
   group: ${{ github.event_name == 'schedule' && 'scheduler-backstop' || 'scheduler' }}
-  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+  # a clock that has come to its end is not cancelled: its run ends as succeeded and the new one, already waiting, goes on within seconds. Until Jan 1 2027 the
+  # new one cancelled it, so every clock stood in GitHub's list as "cancelled", four times a day
+  cancel-in-progress: ${{ github.event_name != 'schedule' && !inputs.handover }}
 
 jobs:
   backstop:
@@ -142,5 +146,5 @@ jobs:
         # dozens of times until GitHub answered HTTP 500 and the chain stopped for 5 h); the dispatch is retried, not given up after one 500
         run: |
           if [ "${{ job.status }}" != "success" ]; then echo "clock failed — waiting 5 min before the hand-over"; sleep 300; fi
-          for i in 1 2 3 4 5 6; do gh workflow run scheduler.yml --ref main && exit 0; echo "dispatch attempt $i failed"; sleep 45; done
+          for i in 1 2 3 4 5 6; do gh workflow run scheduler.yml --ref main -f handover=true && exit 0; echo "dispatch attempt $i failed"; sleep 45; done
           exit 1
